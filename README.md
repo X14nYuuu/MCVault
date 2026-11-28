@@ -193,6 +193,22 @@ README 里的界面截图由 `tools/make_demo_shots.py` 生成：它现场造三
 
 打包用的是 PyInstaller onedir 模式（`--windowed`）。`_assets` 里的小图标是运行时用 QPainter 画的，不随包分发，所以包里只有一个 `app_icon.ico`。安装程序脚本是 `tools/installer.iss`，默认 per-user 安装到 `%LOCALAPPDATA%\Programs`——程序要在自己旁边写配置，装进 `Program Files` 会丢配置。
 
+### 发布 Release 的正文
+
+正文**不要手写**，套模板生成：
+
+```bat
+.venv\Scripts\python.exe tools\make_release.py --notes-only
+:: 产出 dist\RELEASE_BODY-v<版本>.md，复制到 Release 页面即可
+```
+
+模板在 `tools/release_body.md`，规则是：
+
+- **「功能」「兼容」「说明」「已知限制」四段固定**，每个版本原样保留，不因为出了新版就把旧能力省掉——看 Release 的人应该是看一眼就知道这软件全部能干什么，而不是只看到这版改了什么
+- 「怎么装」跟着版本变（第几版开始有安装包、包多大、链接名）
+- 「本版改了什么」从 `CHANGELOG.md` 同版本那一节自动截取，所以 CHANGELOG 和 Release 页永远同一份说法
+- 只有**功能真的增删**时才动模板里的固定段，改完记得同步 `CHANGELOG.md` 的历史结论
+
 改代码前值得先读的两份文档：[项目交接.md](项目交接.md) 里有踩过的坑（网易客户端的目录名规则、`config` 身份文件、同名快照撞名等），[使用说明.md](使用说明.md) 是完整的用户手册。
 
 ---

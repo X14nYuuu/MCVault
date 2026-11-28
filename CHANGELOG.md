@@ -4,11 +4,12 @@
 
 ### 新增
 
-- **Windows 安装版**：Release 页附 `MCVault-v1.0.1-win64-setup.exe`（约 26 MB）。双击一路「下一步」即可，自动建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载
-- **Windows 免安装版**：Release 页附 `MCVault-v1.0.1-win64.zip`（约 36 MB）。解压 → 双击 `方块云匣.exe`，**不需要装 Python、不需要联网装依赖**
+- **Windows 安装版**：不用装 Python，双击一路「下一步」；自动建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载
+- **Windows 免安装版**：解压即用，卸载就是删掉文件夹；**不需要装 Python、不需要联网装依赖**
 - `tools/make_release.py`：一条命令同时出安装程序和绿色包（PyInstaller onedir + Inno Setup），自己改完代码也能发包
 - `tools/installer.iss` + `tools/make_wizard_art.py`：安装向导脚本与侧边图
 - 包内附带 `使用说明.txt`，写清首次运行、SmartScreen 提示、备份存放位置、怎么卸载
+- `tools/release_body.md` + `make_release.py --notes-only`：Release 正文改成套模板生成。「功能 / 兼容 / 说明 / 已知限制」四段跨版本原样保留，只换安装方式和本版改动，避免新版正文越写越短、看的人不知道软件到底能干什么
 
 ### 修复
 

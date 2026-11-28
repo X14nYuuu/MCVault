@@ -28,6 +28,11 @@ VERSION = "1.0.1"
 DIST = os.path.join(ROOT, "dist")
 BUILD = os.path.join(ROOT, "build")
 OUT_ZIP = os.path.join(ROOT, f"MCVault-v{VERSION}-win64.zip")
+OUT_SETUP = os.path.join(DIST, f"{APP_NAME}-{VERSION}-安装版.exe")
+# Release 正文模板：功能 / 兼容 / 说明 / 已知限制 这几段固定写在模板里，
+# 每版只换版本号、体积和「本版改了什么」（从 CHANGELOG 自动截取）。
+TEMPLATE = os.path.join(ROOT, "tools", "release_body.md")
+CHANGELOG_MD = os.path.join(ROOT, "CHANGELOG.md")
 
 DOCS = ["使用说明.md", "README.md", "LICENSE", "CHANGELOG.md"]
 
@@ -168,11 +173,70 @@ def build_installer() -> str | None:
     return out if os.path.isfile(out) else None
 
 
+def changelog_section() -> str:
+    """从 CHANGELOG 里截出 `## v<当前版本>` 这一节（不含标题行）。
+
+    约定：每个版本在 CHANGELOG 里只追加一节，Release 正文里的「改了什么」
+    直接取这一段，保证 CHANGELOG 和 Release 页永远是同一份说法。
+    """
+    with open(CHANGELOG_MD, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    out: list[str] = []
+    inside = False
+    for ln in lines:
+        if ln.startswith("## v"):
+            if inside:
+                break
+            inside = ln.startswith(f"## v{VERSION}")
+            continue
+        if inside:
+            out.append(ln)
+    while out and not out[0].strip():
+        out.pop(0)
+    while out and not out[-1].strip():
+        out.pop()
+    if not out:
+        raise SystemExit(f"CHANGELOG.md 里没找到 `## v{VERSION}` 这一节，先补上再出正文")
+    return "\n".join(out)
+
+
+def mb(path: str) -> str:
+    return f"{os.path.getsize(path) / 1024 / 1024:.0f}" if os.path.isfile(path) else "?"
+
+
+def write_notes() -> str:
+    """套模板生成 Release 正文，输出 dist/RELEASE_BODY-v<版本>.md。"""
+    if not os.path.isfile(TEMPLATE):
+        raise SystemExit(f"缺模板：{TEMPLATE}")
+    with open(TEMPLATE, encoding="utf-8") as f:
+        body = f.read()
+    for k, v in (
+        ("{{VERSION}}", VERSION),
+        ("{{SETUP_MB}}", mb(OUT_SETUP)),
+        ("{{ZIP_MB}}", mb(OUT_ZIP)),
+        ("{{CHANGES}}", changelog_section()),
+    ):
+        body = body.replace(k, v)
+    os.makedirs(DIST, exist_ok=True)
+    path = os.path.join(DIST, f"RELEASE_BODY-v{VERSION}.md")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(body)
+    return path
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-build", action="store_true", help="跳过 PyInstaller，只用现有 dist")
     ap.add_argument("--no-installer", action="store_true", help="只出 zip，不编 Inno Setup 安装包")
+    ap.add_argument("--notes-only", action="store_true", help="只按模板重新生成 Release 正文")
     a = ap.parse_args()
+
+    if a.notes_only:
+        p = write_notes()
+        print(f"Release 正文：{p}")
+        print(f"体积按现有产物填：安装包 {mb(OUT_SETUP)} MB / zip {mb(OUT_ZIP)} MB")
+        print("贴到 Release 时用 ASCII 附件名，GitHub 会剥掉中文文件名")
+        return 0
 
     if a.skip_build:
         cand = os.path.join(DIST, f"{APP_NAME}_v{VERSION}_Win64")
@@ -197,6 +261,9 @@ def main() -> int:
         inst = build_installer()
         if inst:
             print(f"安装包：{inst}（{os.path.getsize(inst) / 1024 / 1024:.1f} MB）")
+
+    notes = write_notes()
+    print(f"Release 正文：{notes}")
     return 0
 
 
