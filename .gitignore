@@ -1,0 +1,40 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# ---- 本机配置与日志（含个人路径，不进仓库）----
+config.json
+config.json.tmp
+error.log
+*.log
+
+# ---- 备份仓库 / 存档目录误放进来时 ----
+.trash/
+minecraftWorlds/
+
+# ---- 素材与成片（大文件不进 git）----
+_assets/
+*.mp4
+_t_*.mp4
+
+# ---- 宣传素材（视频、字幕、口播稿）：仓库只放程序 ----
+介绍词.md
+短视频字幕文案.md
+短视频_字幕.srt
+
+# ---- 宣传片/预览图脚本（依赖上面那些素材，只在本机用）----
+tools/make_promo_video.py
+tools/make_promo_sfx.py
+tools/make_delete_preview.py
+tools/make_export_preview.py
+
+# ---- 根目录的过程截图（README 用的那份在 docs/screenshots/）----
+/界面预览*.png
+/图标预览*.png
+/字幕预览.png
+/我的世界图标_高清修复.png

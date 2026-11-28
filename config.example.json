@@ -1,0 +1,27 @@
+{
+  "_说明": "这是配置样例。程序首次启动会自动生成 config.json，一般不需要手改；想手动指定仓库位置时，把本文件复制成 config.json 再改。",
+
+  "save_roots": [
+    "C:\\Users\\你的用户名\\AppData\\Roaming\\MinecraftPC_Netease_PB\\minecraftWorlds"
+  ],
+  "repo": "D:\\MinecraftBackup",
+
+  "auto_enabled": true,
+  "auto_worlds": [],
+  "auto_world_names": ["养老"],
+  "auto_interval_min": 15,
+  "backup_on_exit": true,
+  "only_if_changed": true,
+  "keep_auto": 5,
+
+  "cleanup_enabled": true,
+  "cleanup_interval_h": 24,
+
+  "compress_level": 1,
+  "process_names": [
+    "Minecraft.Windows.exe",
+    "Minecraft.Client.exe",
+    "Minecraft.exe",
+    "MinecraftLauncher.exe"
+  ]
+}

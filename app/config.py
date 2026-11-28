@@ -1,0 +1,97 @@
+"""方块云匣 - 配置读写（老配置缺字段也能读，不会崩）"""
+from __future__ import annotations
+
+import json
+import os
+
+from . import paths, proc
+
+DEFAULTS = {
+    "save_roots": [],            # 空 = 每次启动自动探测
+    "repo": "",                  # 空 = 首次启动时给默认值
+    "auto_enabled": True,        # 自动备份总开关
+    "auto_worlds": [],           # 哪些世界参与自动/退出备份（记 uid，空 = 只手动）
+    "auto_world_names": [],      # 同上，记世界名：换设备后 uid 变了靠它认回来
+    "auto_interval_min": 10,
+    "backup_on_exit": True,
+    "only_if_changed": True,
+    "keep_auto": 8,              # 自动存档每个世界最多留几份（备份后 + 定时清理共用）
+    "cleanup_enabled": True,     # 定时清理旧自动存档
+    "cleanup_interval_h": 24,    # 每 N 小时检查一次
+    "cleanup_last_at": "",       # 上次真正清理完的时间（ISO）
+    "cleanup_baseline": "",      # 计时起点：装上第一天记一次，之后不再改
+    "compress_level": 1,         # 1=快速 6=标准 0=不压缩
+    "process_names": list(proc.DEFAULT_PROCESS_NAMES),
+    "selected_uid": "",
+    "window": {"w": 1180, "h": 740},
+    "last_backup_at": "",
+}
+
+
+def load() -> dict:
+    path = paths.config_path()
+    cfg = dict(DEFAULTS)
+    cfg["window"] = dict(DEFAULTS["window"])
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            cfg.update({k: v for k, v in raw.items() if k in DEFAULTS})
+    except (OSError, ValueError):
+        pass
+
+    if not isinstance(cfg.get("save_roots"), list):
+        cfg["save_roots"] = []
+    cfg["save_roots"] = [p for p in cfg["save_roots"] if isinstance(p, str) and p]
+    if not isinstance(cfg.get("auto_worlds"), list):
+        cfg["auto_worlds"] = []
+    cfg["auto_worlds"] = [str(p) for p in cfg["auto_worlds"] if str(p)]
+    if not isinstance(cfg.get("auto_world_names"), list):
+        cfg["auto_world_names"] = []
+    names: list[str] = []
+    seen_names: set[str] = set()
+    for n in cfg["auto_world_names"]:
+        if not isinstance(n, str):        # null / 数字之类的手改脏数据直接丢
+            continue
+        n = " ".join(n.split())           # 和 store.name_key 的压空白保持一致
+        key = n.casefold()
+        if n and key not in seen_names:
+            seen_names.add(key)
+            names.append(n)
+    cfg["auto_world_names"] = names
+    if not isinstance(cfg.get("process_names"), list) or not cfg["process_names"]:
+        cfg["process_names"] = list(proc.DEFAULT_PROCESS_NAMES)
+    cfg["process_names"] = [str(n) for n in cfg["process_names"] if str(n).strip()]
+    if not isinstance(cfg.get("window"), dict):
+        cfg["window"] = dict(DEFAULTS["window"])
+    for k in ("w", "h"):
+        try:
+            cfg["window"][k] = int(cfg["window"].get(k, DEFAULTS["window"][k]))
+        except (TypeError, ValueError):
+            cfg["window"][k] = DEFAULTS["window"][k]
+    for k, lo, hi in (("auto_interval_min", 1, 720), ("keep_auto", 1, 200),
+                      ("cleanup_interval_h", 1, 720), ("compress_level", 0, 9)):
+        try:
+            cfg[k] = max(lo, min(hi, int(cfg[k])))
+        except (TypeError, ValueError):
+            cfg[k] = DEFAULTS[k]
+    for k in ("auto_enabled", "backup_on_exit", "only_if_changed", "cleanup_enabled"):
+        cfg[k] = bool(cfg[k])
+    if not isinstance(cfg.get("cleanup_last_at"), str):
+        cfg["cleanup_last_at"] = ""
+    if not isinstance(cfg.get("cleanup_baseline"), str):
+        cfg["cleanup_baseline"] = ""
+    if not isinstance(cfg.get("repo"), str):
+        cfg["repo"] = ""          # 类型写错（写过 12345 之类）时不能让它带病往下走
+    if not cfg.get("repo"):
+        cfg["repo"] = paths.default_repo_dir()
+    return cfg
+
+
+def save(cfg: dict) -> None:
+    path = paths.config_path()
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)

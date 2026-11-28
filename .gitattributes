@@ -1,0 +1,13 @@
+# .bat 文件在 Windows 上是 GBK 编码（cmd 需要），仓库里统一存成 UTF-8
+*.bat   working-tree-encoding=GBK
+*.cmd   working-tree-encoding=GBK
+
+# 源码与文档
+*.py    text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.srt   text eol=lf
+
+# 图片按二进制处理
+*.png   binary
+*.ico   binary
