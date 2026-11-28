@@ -261,9 +261,10 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication
 
     from app import assets as assets_mod
+    from app import config as cfgmod
     from app import paths
     from app.main_window import MainWindow
-    from app.theme import P, build_qss
+    from app.theme import P, build_qss, set_theme
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
@@ -271,10 +272,23 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(paths.APP_NAME)
     app.setOrganizationName("CubeVault")
+
+    # 关掉弹层（下拉 / 菜单 / 提示）的淡出动画。Qt 收起弹层时会先跑一段动画，
+    # 动画没跑完窗口就被连带隐藏，就会在屏幕上留下一块点得动、却不会消失的空框
+    # —— 本项目两次都栽在这里。动画对体验没什么影响，关掉能从源头少一大半概率；
+    # 已经错位的那种由 popup_guard.hide_desynced() 兜底按下去。
+    for _eff in ("UI_AnimateCombo", "UI_AnimateMenu", "UI_FadeMenu", "UI_FadeTooltip"):
+        try:
+            QApplication.setEffectEnabled(getattr(Qt, _eff), False)
+        except Exception:
+            pass
+
     install_translator(app)
     icon = os.path.join(paths.app_dir(), "app_icon.ico")
     if os.path.isfile(icon):
         app.setWindowIcon(QIcon(icon))
+    # 先按用户上次选的配色上色，再建窗口 —— 否则会先闪一下深色再变浅色
+    set_theme(cfgmod.load().get("theme", "dark"))
     app.setStyleSheet(build_qss(P, assets_mod.ensure()))
 
     install_excepthook()

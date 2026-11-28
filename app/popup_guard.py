@@ -78,6 +78,98 @@ def owned_windows() -> set[int]:
     return out
 
 
+def qt_visibility() -> dict[int, bool]:
+    """{句柄: Qt 认为它是否可见}。
+
+    只收「Qt 还认得」的窗口；不认得的走 `sweep()` 销毁。
+    """
+    try:
+        from PySide6.QtGui import QGuiApplication
+    except Exception:
+        return {}
+    app = QGuiApplication.instance()
+    if app is None:
+        return {}
+    out: dict[int, bool] = {}
+    for w in app.allWindows():
+        try:
+            out[int(w.winId())] = w.isVisible()
+        except RuntimeError:
+            continue
+    return out
+
+
+def desynced_shadows(qt_vis: dict[int, bool] | None = None) -> list[tuple[int, str]]:
+    """Qt 说「已隐藏」、系统却还显示着的弹层窗口。
+
+    比 `stray_windows()` 更细一层：那种窗口 Qt 的 QWindow 还在（所以 sweep 会
+    把它当成活弹层跳过），但 `isVisible()` 已经是 False —— 只是底层 HWND 的
+    `WS_VISIBLE` 没被清掉。
+
+    成因：Qt 的弹层影子窗口（`QWindowPopupDropShadowSaveBits`）收起时会先跑一段
+    淡出动画，动画没跑完窗口就被连带隐藏 / 父窗口进了托盘，`hide` 那一步就丢了。
+    结果是屏幕上留一块点得动、但不该存在的空框 —— 本项目两次都是它。
+
+    `qt_vis` 可以外部传进来（测试用）；不传就自己问 Qt。
+    """
+    qt = qt_visibility() if qt_vis is None else qt_vis
+    if not qt:
+        return []
+    return [(hwnd, cls) for hwnd, cls, vis in popup_windows()
+            if vis and hwnd in qt and not qt[hwnd]]
+
+
+def hide_desynced(log=None, qt_vis: dict[int, bool] | None = None) -> int:
+    """把「Qt 已隐藏、系统还在显示」的弹层窗口按下去，返回按掉几个。
+
+    只动可见性，不销毁窗口：Qt 那边还要复用它，销毁反而会让下次展开出问题。
+    """
+    if os.name != "nt":
+        return 0
+    u = _user32()
+    fixed = 0
+    for hwnd, cls in desynced_shadows(qt_vis):
+        try:
+            u.ShowWindow(hwnd, 0)          # SW_HIDE
+            if u.IsWindowVisible(hwnd):    # 没按下去就别记账
+                continue
+        except Exception:
+            continue
+        fixed += 1
+        if log:
+            try:
+                log(f"按掉一个没跟着收起的弹层：hwnd={hwnd} class={cls}")
+            except Exception:
+                pass
+    return fixed
+
+
+def hide_all_popups() -> int:
+    """主动收掉当前所有可见的弹层（菜单 / 下拉 / 提示），返回收了几个。
+
+    用在「主窗口要藏起来」的时机：弹层是独立顶层窗口，不会跟着父窗口一起藏，
+    留在屏幕上就是那块白框。
+    """
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+    except Exception:
+        return 0
+    app = QGuiApplication.instance()
+    if app is None:
+        return 0
+    n = 0
+    for w in list(app.allWindows()):
+        try:
+            if w.type() in (Qt.Popup, Qt.ToolTip) and w.isVisible():
+                w.setVisible(False)
+                n += 1
+        except RuntimeError:
+            continue
+    return n
+
+
+
 def stray_windows(owned: set[int] | None = None) -> list[tuple[int, str, bool]]:
     """Qt 已经不管、但 Windows 还挂着的弹层窗口。
 

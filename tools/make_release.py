@@ -21,11 +21,12 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "方块云匣"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 DIST = os.path.join(ROOT, "dist")
 BUILD = os.path.join(ROOT, "build")
 OUT_ZIP = os.path.join(ROOT, f"MCVault-v{VERSION}-win64.zip")
@@ -87,17 +88,29 @@ def build() -> str:
     pyi = os.path.join(os.path.dirname(sys.executable), "pyinstaller.exe")
     if not os.path.isfile(pyi):
         raise SystemExit(f"没找到 pyinstaller：{pyi}（先 pip install pyinstaller）")
-    for d in (DIST, BUILD):
-        shutil.rmtree(d, ignore_errors=True)
+
+    # 全程不做「批量删除」。PyInstaller 碰到已存在的输出目录会先把里面上百个文件
+    # 删干净，这一步会被安全策略当成批量删除拦下来，整条命令直接返回 1（踩过）。
+    # 所以每次构建都用一个全新的时间戳目录，构建完只做 rename 搬家。
+    stamp = time.strftime("%m%d-%H%M%S")
+    work = os.path.join(BUILD, f"work_{stamp}")
+    stage = os.path.join(BUILD, f"stage_{stamp}")
     run([
-        pyi, "--noconfirm", "--clean", "--windowed",
+        pyi, "--noconfirm", "--windowed",
         "--name", APP_NAME,
         "--icon", os.path.join(ROOT, "app_icon.ico"),
-        "--distpath", DIST, "--workpath", BUILD,
-        "--specpath", BUILD,
+        "--distpath", stage, "--workpath", work, "--specpath", work,
         os.path.join(ROOT, "main.py"),
     ])
-    return os.path.join(DIST, APP_NAME)
+    produced = os.path.join(stage, APP_NAME)
+    if not os.path.isdir(produced):
+        raise SystemExit(f"PyInstaller 没产出目录：{produced}")
+    out = os.path.join(DIST, APP_NAME)
+    if os.path.isdir(out):
+        # 旧目录挪进 build（不进 git），只是改名，不删除
+        os.rename(out, os.path.join(BUILD, f"prev_{stamp}"))
+    os.rename(produced, out)
+    return out
 
 
 def tidy(app_dir: str) -> None:
@@ -120,20 +133,22 @@ def tidy(app_dir: str) -> None:
 
 
 def zip_up(app_dir: str) -> str:
-    """顶层放一层文件夹，解压出来不会撒一地文件。"""
+    """顶层放一层文件夹，解压出来不会撒一地文件。
+
+    这里**不动磁盘上的目录**：早先的做法是「删掉旧的 `方块云匣_v<版本>_Win64`
+    再把新构建 move 成这个名字」，一旦旧目录删不掉（被占用、被安全策略拦），
+    move 就会把新构建整个塞进旧目录里，结果 zip 和安装包打出来的还是上一版 ——
+    而且外面看起来一切正常。现在只在 zip 内部套一层虚拟路径。
+    """
     inner = f"{APP_NAME}_v{VERSION}_Win64"
-    tmp = os.path.join(DIST, inner)
-    if os.path.abspath(app_dir) != os.path.abspath(tmp):
-        shutil.rmtree(tmp, ignore_errors=True)
-        shutil.move(app_dir, tmp)
     if os.path.exists(OUT_ZIP):
         os.remove(OUT_ZIP)
     n = 0
     with zipfile.ZipFile(OUT_ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for base, _dirs, files in os.walk(tmp):
+        for base, _dirs, files in os.walk(app_dir):
             for fn in files:
                 full = os.path.join(base, fn)
-                arc = os.path.join(inner, os.path.relpath(full, tmp))
+                arc = os.path.join(inner, os.path.relpath(full, app_dir))
                 z.write(full, arc)
                 n += 1
     return OUT_ZIP
@@ -163,11 +178,11 @@ def build_installer() -> str | None:
         return None
     # 向导侧边图是生成物，不进 git，编译前现画
     run([sys.executable, os.path.join(ROOT, "tools", "make_wizard_art.py")])
-    inner = f"{APP_NAME}_v{VERSION}_Win64"
+    # 直接用 PyInstaller 的原始输出目录（dist\方块云匣），不做改名搬运
     run([
         iscc,
         f"/DAppVer={VERSION}",
-        f"/DSrcDir=..\\dist\\{inner}",
+        f"/DSrcDir=..\\dist\\{APP_NAME}",
         os.path.join(ROOT, "tools", "installer.iss"),
     ])
     out = os.path.join(DIST, f"{APP_NAME}-{VERSION}-安装版.exe")

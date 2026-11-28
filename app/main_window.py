@@ -15,21 +15,26 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from . import assets
 from . import config as cfgmod
 from . import drives, icon_art, paths, popup_guard, proc, store
-from .theme import P, build_qss, SPIN_H
+from .theme import P, build_qss, current_theme, set_theme, SPIN_H
 from .workers import (BackupWorker, CheckWorker, CleanupWorker, ExportWorker,
                       ImportWorker, RestoreWorker)
 
 WM_WAKE = 0x8000 + 1  # WM_APP + 1
 
-KIND_STYLE = {
-    "manual": (P.accent, P.accent_soft),
-    "auto": (P.blue, P.blue_soft),
-    "exit": (P.purple, P.purple_soft),
-    "startup": (P.blue, P.blue_soft),
-    "pre-restore": (P.amber, P.amber_soft),
-}
+
+def kind_style(kind: str) -> tuple[str, str]:
+    """快照类型 → (字色, 底色)。做成函数而不是常量表：切主题时颜色要跟着变，
+    模块加载时就固定下来的 dict 会一直停在旧配色上。"""
+    return {
+        "manual": (P.accent, P.accent_soft),
+        "auto": (P.blue, P.blue_soft),
+        "exit": (P.purple, P.purple_soft),
+        "startup": (P.blue, P.blue_soft),
+        "pre-restore": (P.amber, P.amber_soft),
+    }.get(kind, (P.text_dim, P.chip_bg))
 
 
 def _rel_time(ts: str) -> str:
@@ -103,7 +108,7 @@ class WorldRow(QFrame):
         badge.setFixedSize(26, 26)
         dim = orphan or world.empty
         color = P.text_faint if dim else P.accent
-        bgc = "#1A2029" if dim else P.accent_soft
+        bgc = P.chip_bg if dim else P.accent_soft
         badge.setStyleSheet(
             f"background:{bgc}; color:{color}; border-radius:8px; font-size:12px; font-weight:700;"
         )
@@ -291,7 +296,7 @@ class LibHeader(QFrame):
         badge.setAlignment(Qt.AlignCenter)
         badge.setFixedSize(26, 26)
         color = P.accent if local else P.text_faint
-        bgc = P.accent_soft if local else "#1A2029"
+        bgc = P.accent_soft if local else P.chip_bg
         badge.setStyleSheet(
             f"background:{bgc}; color:{color}; border-radius:8px;"
             "font-size:12px; font-weight:700;"
@@ -404,7 +409,7 @@ class SnapCard(QFrame):
 
         top = QHBoxLayout()
         top.setSpacing(8)
-        fg, bg = KIND_STYLE.get(snap.kind, (P.text_dim, "#1A2029"))
+        fg, bg = kind_style(snap.kind)
         chip = QLabel(snap.kind_label)
         chip.setObjectName("KindChip")
         chip.setStyleSheet(f"color:{fg}; background:{bg}; border-radius:8px; padding:2px 8px;")
@@ -1102,7 +1107,7 @@ class ExportRow(QFrame):
         self.check.toggled.connect(lambda on: self.toggled.emit(self.snap, on))
         lay.addWidget(self.check, 0, Qt.AlignVCenter)
 
-        fg, bg = KIND_STYLE.get(snap.kind, (P.text_dim, "#1A2029"))
+        fg, bg = kind_style(snap.kind)
         chip = QLabel(snap.kind_label)
         chip.setStyleSheet(
             f"color:{fg}; background:{bg}; border-radius:7px; padding:1px 7px;"
@@ -1915,6 +1920,11 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         try:
+            # Qt 已经把它标记为隐藏、系统却还显示着的弹层（淡出动画被打断）
+            popup_guard.hide_desynced(self._log_popup)
+        except Exception:
+            pass
+        try:
             self.tip_guard.tick(owned=owned)
         except Exception:
             pass
@@ -1984,7 +1994,7 @@ class MainWindow(QMainWindow):
         logo.setAlignment(Qt.AlignCenter)
         logo.setFixedSize(40, 40)
         logo.setStyleSheet(
-            f"background:{P.accent}; color:#07130C; border-radius:12px;"
+            f"background:{P.accent}; color:{P.on_accent}; border-radius:12px;"
             "font-size:19px; font-weight:800;"
         )
         hl.addWidget(logo)
@@ -2017,6 +2027,13 @@ class MainWindow(QMainWindow):
         self.btn_export.clicked.connect(self._export_all)
         hl.addWidget(self.btn_export)
 
+        self.btn_theme = QPushButton()
+        self.btn_theme.setObjectName("Ghost")
+        self.btn_theme.setCursor(Qt.PointingHandCursor)
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        self._sync_theme_button()
+        hl.addWidget(self.btn_theme)
+
         b_set = QPushButton("设置")
         b_set.setObjectName("Ghost")
         b_set.clicked.connect(self._open_settings)
@@ -2034,7 +2051,7 @@ class MainWindow(QMainWindow):
         warn.setAlignment(Qt.AlignCenter)
         warn.setFixedSize(18, 18)
         warn.setStyleSheet(
-            f"background:{P.amber}; color:#231A05; border-radius:9px;"
+            f"background:{P.amber}; color:{P.on_amber}; border-radius:9px;"
             "font-size:12px; font-weight:800;"
         )
         bl2.addWidget(warn)
@@ -2603,7 +2620,7 @@ class MainWindow(QMainWindow):
         total = sum(w.size for w in junk)
         hint = QFrame()
         hint.setStyleSheet(
-            f"QFrame {{ background:{P.red_soft}; border:1px solid #5A2A2A;"
+            f"QFrame {{ background:{P.red_soft}; border:1px solid {P.red_line};"
             f" border-radius:9px; }}"
         )
         h = QHBoxLayout(hint)
@@ -2663,7 +2680,7 @@ class MainWindow(QMainWindow):
         n = sum(len(v) - 1 for v in dup.values())
         hint = QFrame()
         hint.setStyleSheet(
-            f"QFrame {{ background:{P.amber_soft}; border:1px solid #5A4420;"
+            f"QFrame {{ background:{P.amber_soft}; border:1px solid {P.amber_line};"
             f" border-radius:9px; }}"
         )
         h = QHBoxLayout(hint)
@@ -4010,6 +4027,59 @@ class MainWindow(QMainWindow):
         except OSError:
             pass
 
+    # ------------------------------------------------------------ 主题
+    def _sync_theme_button(self):
+        light = current_theme() == "light"
+        self.btn_theme.setText("深色" if light else "浅色")
+        self.btn_theme.setToolTip(
+            "现在是浅色配色，点一下换成深色" if light
+            else "现在是深色配色，点一下换成浅色（白底黑字，白天看着更清楚）"
+        )
+
+    def _toggle_theme(self):
+        self._apply_theme("light" if current_theme() == "dark" else "dark")
+
+    def _apply_theme(self, name: str) -> None:
+        """换配色：改全局调色板 → 重上样式表 → 重建界面。
+
+        为什么非得重建：各控件的内联样式（徽标底色、红字按钮、提示条描边）是
+        构造时把 P 里的颜色拼成字符串设进去的，事后调色板变了它们不会自己刷新。
+        重建 central widget 是最省事、也最不会漏的做法；窗口本身和定时器、
+        托盘图标都原地保留，所以后台备份不受影响。
+        """
+        name = set_theme(name)
+        self.cfg["theme"] = name
+        self._save_cfg_quiet()
+        inst = QApplication.instance()
+        if inst is not None:
+            inst.setStyleSheet(build_qss(P, assets.ensure(name)))
+        self._rebuild_ui()
+        self._sync_theme_button()
+
+    def _rebuild_ui(self) -> None:
+        # 旧控件马上要销毁，先把它带出来的弹层收掉，别留下不会消失的空框
+        try:
+            popup_guard.hide_all_popups()
+        except Exception:
+            pass
+        old = self.centralWidget()
+        if old is not None:
+            # 先摘掉父级：setCentralWidget 会连带删掉旧的 central widget，
+            # 那时局部变量就成了野指针，再 deleteLater 会崩。
+            old.setParent(None)
+        self.setCentralWidget(None)
+        self._build_ui()
+        if old is not None:
+            old.deleteLater()
+        # 重建后控件都是默认态，把用户当前的视图和勾选状态放回去
+        self.btn_view_save.setChecked(self.view_mode == "save")
+        self.btn_view_lib.setChecked(self.view_mode == "lib")
+        self.cb_root.setVisible(self.view_mode == "save")
+        self.btn_manage.setChecked(self.manage_mode)
+        self._check_repo()
+        self._refresh_worlds(keep_selection=True)
+        self._refresh_status()
+
     def _open_settings(self):
         dlg = SettingsDialog(self.cfg, self)
         if dlg.exec() != QDialog.Accepted:
@@ -4091,7 +4161,17 @@ class MainWindow(QMainWindow):
             event.accept()
             return
         event.ignore()
+        # 弹层（菜单 / 下拉 / 提示）都是独立顶层窗口，不会跟着主窗口一起藏起来。
+        # 先主动收一遍再藏，否则屏幕上会留一块点得动的空框。
+        try:
+            popup_guard.hide_all_popups()
+        except Exception:
+            pass
         self.hide()
+        try:
+            popup_guard.hide_desynced(self._log_popup)
+        except Exception:
+            pass
         if not self._tray_hinted:
             self._tray_hinted = True
             self.tray.showMessage(

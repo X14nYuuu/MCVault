@@ -1002,6 +1002,40 @@ def t_popup_guard_tip():
     return "提示窗口超时收掉，脱管的交给 sweep"
 
 
+def t_popup_guard_desync():
+    """Qt 说已隐藏、系统还在显示着的弹层要按下去；Qt 认为可见的一个都不能动。
+
+    这是「屏幕上那块点得动的空框」真正的成因：QWindow 还在（sweep 会当成活弹层
+    跳过），但 isVisible() 早已是 False，只剩 HWND 的 WS_VISIBLE 没清掉。
+    """
+    from app import popup_guard
+
+    broken = _FakeWin("Qt6120QWindowPopupDropShadowSaveBitsBroken")
+    fine = _FakeWin("Qt6120QWindowPopupDropShadowSaveBitsFine")
+    u = popup_guard._user32()
+    try:
+        hb, hf = int(broken.hwnd), int(fine.hwnd)
+        state = {hb: False, hf: True}       # Qt 侧：坏的已隐藏，好的还在显示
+
+        got = [x[0] for x in popup_guard.desynced_shadows(state) if x[0] in (hb, hf)]
+        assert got == [hb], f"错位窗口找错了：{got}"
+
+        n = popup_guard.hide_desynced(qt_vis=state)
+        assert n == 1, f"应该按掉 1 个，实际 {n}"
+        assert not u.IsWindowVisible(hb), "错位的弹层没被按住"
+        assert u.IsWindowVisible(hf), "Qt 认为可见的弹层被误伤了"
+        assert broken.alive(), "只该隐藏，不该销毁窗口（Qt 还要复用）"
+
+        assert popup_guard.hide_desynced(qt_vis=state) == 0, "已经藏好的不该重复计数"
+        # Qt 完全不认得的窗口不归它管，交给 sweep
+        assert not [x for x in popup_guard.desynced_shadows({}) if x[0] == hb], \
+            "Qt 不认得的窗口不该算成错位"
+    finally:
+        broken.close()
+        fine.close()
+    return "错位弹层按住，可见的不动，窗口保留给 Qt 复用"
+
+
 # ---------------------------------------------------------------- 主流程
 print("=" * 60)
 for title, fn in [
@@ -1038,6 +1072,7 @@ for title, fn in [
     ("配置里的世界名兼容脏数据", t_auto_cfg_names_roundtrip),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
+    ("没跟着收起的弹层会被按住", t_popup_guard_desync),
 ]:
     check(title, fn)
 
