@@ -11,7 +11,28 @@
    - **不要放在 `C:\Program Files`** 这类受保护目录
 3. **源码** —— Windows 10 / 11 + [Python 3.9+](https://www.python.org/downloads/)（勾选 Add to PATH），下载下面的 `Source code (zip)` 解压后双击 `install.bat`
 
-> 第一次运行若弹出蓝色「Windows 已保护你的电脑」，点「**更多信息**」→「**仍要运行**」。包没有买数字签名，不是病毒；程序全程本地运行。
+### 第一次下载会被拦一下，不是病毒
+
+Chrome / Edge 对新发布、下载量少、又没有数字签名的 exe 会拦一次，意思是「我没见过这个文件，你自己确认」，不是查出了病毒。
+
+- **浏览器里**：下载栏那条记录右侧点 `⋯` →「保留」（Edge 是 `⋯` →「保留」→「仍然保留」）
+- **双击安装时**：蓝色「Windows 已保护你的电脑」→「**更多信息**」→「**仍要运行**」
+
+这两下点完就正常了，同一个文件不会再拦。想确认文件没被中途改过，核对一下指纹（Windows 自带 PowerShell，不用装东西）：
+
+```powershell
+cd $env:USERPROFILE\Downloads
+Get-FileHash "MCVault-v{{VERSION}}-win64-setup.exe" -Algorithm SHA256
+```
+
+| 文件 | SHA-256 |
+|---|---|
+| `MCVault-v{{VERSION}}-win64-setup.exe` | `{{SETUP_SHA256}}` |
+| `MCVault-v{{VERSION}}-win64.zip` | `{{ZIP_SHA256}}` |
+
+对得上就是原封的文件，可以放心点「保留」。对不上说明下载被中间人动过，删掉重下。
+
+> 想彻底没有这两个提示，只能给安装包买代码签名证书（一年一千多元）。暂时没买。如果你是从朋友那里直接拿到的文件（QQ / 微信 / U 盘传的），根本不经过浏览器，也就没有第一个提示。
 
 ---
 

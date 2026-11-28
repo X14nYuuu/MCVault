@@ -10,6 +10,7 @@
 - `tools/installer.iss` + `tools/make_wizard_art.py`：安装向导脚本与侧边图
 - 包内附带 `使用说明.txt`，写清首次运行、SmartScreen 提示、备份存放位置、怎么卸载
 - `tools/release_body.md` + `make_release.py --notes-only`：Release 正文改成套模板生成。「功能 / 兼容 / 说明 / 已知限制」四段跨版本原样保留，只换安装方式和本版改动，避免新版正文越写越短、看的人不知道软件到底能干什么
+- 下载页写清浏览器「不常见下载」和 SmartScreen 的两次拦截该怎么点；Release 正文自动附两个包的 SHA-256（由 `make_release.py` 计算），用户可以自己核对文件有没有被改
 
 ### 修复
 

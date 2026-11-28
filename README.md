@@ -50,6 +50,24 @@
 
 ## 安装
 
+### 先看这个：第一次下载会被拦一下
+
+Chrome / Edge 对新发布、下载量少、又没有数字签名的 exe 会拦一次，意思是「我没见过这个文件，你自己确认」，**不是查出了病毒**。
+
+- **浏览器里**：下载栏那条记录右侧点 `⋯` →「保留」（Edge 是 `⋯` →「保留」→「仍然保留」）
+- **双击安装时**：出现蓝色「Windows 已保护你的电脑」→「**更多信息**」→「**仍要运行**」
+
+这两下点完就正常了，同一个文件不会再拦。想确认文件没被中途改过，可以核对指纹（Windows 自带 PowerShell，不用装东西）：
+
+```powershell
+cd $env:USERPROFILE\Downloads
+Get-FileHash "MCVault-v1.0.1-win64-setup.exe" -Algorithm SHA256
+```
+
+每版的两个包的 SHA-256 写在对应 Release 正文里，对得上就是原封的文件。
+
+> 想彻底没有这两个提示，只能给安装包买代码签名证书（一年一千多元），暂时没买。另外，从朋友那里直接拿到的文件（QQ / 微信 / U 盘传的）不经过浏览器，就没有第一个提示。
+
 ### 方式一：安装版（最省事）
 
 到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `MCVault-v1.0.1-win64-setup.exe`（约 26 MB），双击，一路「下一步」。

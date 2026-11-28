@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -204,6 +205,17 @@ def mb(path: str) -> str:
     return f"{os.path.getsize(path) / 1024 / 1024:.0f}" if os.path.isfile(path) else "?"
 
 
+def sha256(path: str) -> str:
+    """安装包指纹，写进 Release 正文，让用户能自己核对下载到的文件。"""
+    if not os.path.isfile(path):
+        return "（本次未生成）"
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def write_notes() -> str:
     """套模板生成 Release 正文，输出 dist/RELEASE_BODY-v<版本>.md。"""
     if not os.path.isfile(TEMPLATE):
@@ -214,6 +226,8 @@ def write_notes() -> str:
         ("{{VERSION}}", VERSION),
         ("{{SETUP_MB}}", mb(OUT_SETUP)),
         ("{{ZIP_MB}}", mb(OUT_ZIP)),
+        ("{{SETUP_SHA256}}", sha256(OUT_SETUP)),
+        ("{{ZIP_SHA256}}", sha256(OUT_ZIP)),
         ("{{CHANGES}}", changelog_section()),
     ):
         body = body.replace(k, v)
