@@ -52,7 +52,7 @@
 
 ### 方式一：安装版（最省事）
 
-到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `方块云匣-1.0.1-安装版.exe`（约 26 MB），双击，一路「下一步」。
+到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `MCVault-v1.0.1-win64-setup.exe`（约 26 MB），双击，一路「下一步」。
 
 - 装到 `%LOCALAPPDATA%\Programs\方块云匣`，**不需要管理员权限**，不弹 UAC
 - 自动创建桌面和开始菜单快捷方式，在「设置 → 应用」里能正常卸载
@@ -187,6 +187,8 @@ README 里的界面截图由 `tools/make_demo_shots.py` 生成：它现场造三
 ::   dist\方块云匣-<版本>-安装版.exe   Inno Setup 安装程序（需要装 Inno Setup 6）
 ::   MCVault-v<版本>-win64.zip          免安装绿色版
 :: 版本号在 make_release.py 顶部的 VERSION 里改，iss 会跟着走
+:: 传到 Release 时安装包改用 ASCII 名 MCVault-v<版本>-win64-setup.exe
+:: （GitHub 接口会剥掉附件名里的中文，中文名会变成 -1.0.1-.exe 这种）
 ```
 
 打包用的是 PyInstaller onedir 模式（`--windowed`）。`_assets` 里的小图标是运行时用 QPainter 画的，不随包分发，所以包里只有一个 `app_icon.ico`。安装程序脚本是 `tools/installer.iss`，默认 per-user 安装到 `%LOCALAPPDATA%\Programs`——程序要在自己旁边写配置，装进 `Program Files` 会丢配置。

@@ -4,7 +4,7 @@
 
 ### 新增
 
-- **Windows 安装版**：Release 页附 `方块云匣-1.0.1-安装版.exe`（约 26 MB）。双击一路「下一步」即可，自动建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载
+- **Windows 安装版**：Release 页附 `MCVault-v1.0.1-win64-setup.exe`（约 26 MB）。双击一路「下一步」即可，自动建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载
 - **Windows 免安装版**：Release 页附 `MCVault-v1.0.1-win64.zip`（约 36 MB）。解压 → 双击 `方块云匣.exe`，**不需要装 Python、不需要联网装依赖**
 - `tools/make_release.py`：一条命令同时出安装程序和绿色包（PyInstaller onedir + Inno Setup），自己改完代码也能发包
 - `tools/installer.iss` + `tools/make_wizard_art.py`：安装向导脚本与侧边图
