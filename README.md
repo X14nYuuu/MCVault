@@ -9,7 +9,7 @@
 ![界面](https://img.shields.io/badge/UI-PySide6%20%2F%20Qt-41CD52)
 ![协议](https://img.shields.io/badge/license-MIT-green)
 
-> **[下载免安装版 →](https://github.com/X14nYuuu/MCVault/releases/latest)**　Windows 10 / 11 · 解压双击即用，**不需要装 Python**
+> **[下载安装版 →](https://github.com/X14nYuuu/MCVault/releases/latest)**　Windows 10 / 11 · 双击安装，**不需要装 Python**
 
 ![主界面](docs/screenshots/main.png)
 
@@ -50,16 +50,23 @@
 
 ## 安装
 
-### 方式一：免安装版（推荐，不用装 Python）
+### 方式一：安装版（最省事）
 
-到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `MCVault-v1.0.1-win64.zip`（约 36 MB），解压到任意**有写权限**的位置（桌面、D 盘都行），双击里面的 **`方块云匣.exe`**。
+到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `方块云匣-1.0.1-安装版.exe`（约 26 MB），双击，一路「下一步」。
 
-- 不需要安装 Python，不需要联网装依赖，解压即用
-- 第一次打开若弹出蓝色「Windows 已保护你的电脑」，点「**更多信息**」→「**仍要运行**」。exe 没有买数字签名，不是病毒；程序全程本地运行
+- 装到 `%LOCALAPPDATA%\Programs\方块云匣`，**不需要管理员权限**，不弹 UAC
+- 自动创建桌面和开始菜单快捷方式，在「设置 → 应用」里能正常卸载
+- 不需要安装 Python，不需要联网装依赖
+- 第一次运行若弹出蓝色「Windows 已保护你的电脑」，点「**更多信息**」→「**仍要运行**」。安装包没有买数字签名，不是病毒；程序全程本地运行
+
+### 方式二：免安装版（绿色版，不想装东西就用这个）
+
+下载 `MCVault-v1.0.1-win64.zip`（约 36 MB），解压到任意**有写权限**的位置（桌面、D 盘、U 盘都行），双击里面的 **`方块云匣.exe`**。
+
+- 卸载就是删掉那个文件夹；存档和备份都不在里面，不会被误删
 - **不要放在 `C:\Program Files`** 这类受保护目录——程序要在自己旁边写配置
-- 卸载就是删掉那个文件夹，存档和备份都不在里面，不会被误删
 
-### 方式二：一键安装（从源码，需要 Python）
+### 方式三：一键安装（从源码，需要 Python）
 
 需要 Windows 10 / 11 和 [Python 3.9+](https://www.python.org/downloads/)（安装时勾选 **Add Python to PATH**）。
 
@@ -70,7 +77,7 @@
 
 装好后双击桌面上的「**方块云匣 · MC 存档管家**」即可。想固定到任务栏，右键快捷方式选「固定到任务栏」。
 
-### 方式三：手动
+### 方式四：手动
 
 ```bat
 git clone https://github.com/X14nYuuu/MCVault.git
@@ -172,14 +179,17 @@ README 里的界面截图由 `tools/make_demo_shots.py` 生成：它现场造三
 .venv\Scripts\python.exe tests\icon_check.py   :: 图标结构
 ```
 
-自己出免安装包（改完代码想发给别人用）：
+自己出安装包（改完代码想发给别人用）：
 
 ```bat
 .venv\Scripts\python.exe tools\make_release.py
-:: 产出 dist\方块云匣\ 和 MCVault-v<版本>-win64.zip（改了 VERSION 变量就是新版本号）
+:: 一条命令出两个产物：
+::   dist\方块云匣-<版本>-安装版.exe   Inno Setup 安装程序（需要装 Inno Setup 6）
+::   MCVault-v<版本>-win64.zip          免安装绿色版
+:: 版本号在 make_release.py 顶部的 VERSION 里改，iss 会跟着走
 ```
 
-打包用的是 PyInstaller onedir 模式（`--windowed`）。`_assets` 里的小图标是运行时用 QPainter 画的，不随包分发，所以包里只有一个 `app_icon.ico`。
+打包用的是 PyInstaller onedir 模式（`--windowed`）。`_assets` 里的小图标是运行时用 QPainter 画的，不随包分发，所以包里只有一个 `app_icon.ico`。安装程序脚本是 `tools/installer.iss`，默认 per-user 安装到 `%LOCALAPPDATA%\Programs`——程序要在自己旁边写配置，装进 `Program Files` 会丢配置。
 
 改代码前值得先读的两份文档：[项目交接.md](项目交接.md) 里有踩过的坑（网易客户端的目录名规则、`config` 身份文件、同名快照撞名等），[使用说明.md](使用说明.md) 是完整的用户手册。
 

@@ -8,6 +8,9 @@ build/
 dist/
 # 发布包只上传到 Release，不进 git（一个 36MB，进 git 会永久撑大仓库）
 *.zip
+# 安装向导侧边图：tools/make_wizard_art.py 每次编译前重画
+tools/wizard.bmp
+tools/wizard_small.bmp
 
 # ---- 本机配置与日志（含个人路径，不进仓库）----
 config.json

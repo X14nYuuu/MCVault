@@ -4,8 +4,10 @@
 
 ### 新增
 
-- **Windows 免安装版**：Release 页附 `MCVault-v1.0.1-win64.zip`（约 36 MB）。解压 → 双击 `方块云匣.exe` 就能用，**不需要装 Python、不需要联网装依赖**
-- `tools/make_release.py`：一条命令打出免安装包（PyInstaller onedir + 附文档 + 压缩），自己改完代码也能出包
+- **Windows 安装版**：Release 页附 `方块云匣-1.0.1-安装版.exe`（约 26 MB）。双击一路「下一步」即可，自动建桌面和开始菜单快捷方式，可在「设置 → 应用」里卸载
+- **Windows 免安装版**：Release 页附 `MCVault-v1.0.1-win64.zip`（约 36 MB）。解压 → 双击 `方块云匣.exe`，**不需要装 Python、不需要联网装依赖**
+- `tools/make_release.py`：一条命令同时出安装程序和绿色包（PyInstaller onedir + Inno Setup），自己改完代码也能发包
+- `tools/installer.iss` + `tools/make_wizard_art.py`：安装向导脚本与侧边图
 - 包内附带 `使用说明.txt`，写清首次运行、SmartScreen 提示、备份存放位置、怎么卸载
 
 ### 修复
@@ -14,8 +16,10 @@
 
 ### 说明
 
-- 免安装版解压后约 94 MB（Qt6 运行库占大头），压缩包 36 MB
+- 安装版是 **per-user 安装**（`%LOCALAPPDATA%\Programs\方块云匣`），不弹 UAC，不需要管理员；因为程序要在自己旁边写 `config.json`，装进 `Program Files` 会丢配置
+- 安装包解压后约 94 MB（Qt6 运行库占大头），安装包本身 26 MB
 - exe 未做代码签名，首次运行可能被 SmartScreen 拦一次：点「更多信息」→「仍要运行」
+- 程序正在运行时安装，安装程序会提示先关闭它（避免覆盖 exe 失败）
 - 仅 Windows 10 / 11 64 位；源码方式仍支持 Python 3.9+
 
 ## v1.0.0 — 2026-11-29

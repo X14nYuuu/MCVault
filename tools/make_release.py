@@ -133,9 +133,45 @@ def zip_up(app_dir: str) -> str:
     return OUT_ZIP
 
 
+def find_iscc() -> str | None:
+    """找 Inno Setup 编译器。找不到就只出免安装 zip，不影响发布。"""
+    cands = [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),
+        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    ]
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    return shutil.which("ISCC")
+
+
+def build_installer() -> str | None:
+    """用 dist 里刚整理好的目录编译 Inno Setup 安装包。
+
+    iss 里的版本号和源目录都走命令行 /D 覆盖，避免脚本改了一处忘了另一处。
+    """
+    iscc = find_iscc()
+    if not iscc:
+        print("没找到 Inno Setup，跳过安装包（只出免安装 zip）")
+        return None
+    # 向导侧边图是生成物，不进 git，编译前现画
+    run([sys.executable, os.path.join(ROOT, "tools", "make_wizard_art.py")])
+    inner = f"{APP_NAME}_v{VERSION}_Win64"
+    run([
+        iscc,
+        f"/DAppVer={VERSION}",
+        f"/DSrcDir=..\\dist\\{inner}",
+        os.path.join(ROOT, "tools", "installer.iss"),
+    ])
+    out = os.path.join(DIST, f"{APP_NAME}-{VERSION}-安装版.exe")
+    return out if os.path.isfile(out) else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-build", action="store_true", help="跳过 PyInstaller，只用现有 dist")
+    ap.add_argument("--no-installer", action="store_true", help="只出 zip，不编 Inno Setup 安装包")
     a = ap.parse_args()
 
     if a.skip_build:
@@ -156,6 +192,11 @@ def main() -> int:
         tops = sorted({n.filename.split("/")[1] for n in z.infolist()
                        if n.filename.count("/") >= 1})
         print(f"内含 {len(z.infolist())} 个文件，顶层：{tops}")
+
+    if not a.no_installer:
+        inst = build_installer()
+        if inst:
+            print(f"安装包：{inst}（{os.path.getsize(inst) / 1024 / 1024:.1f} MB）")
     return 0
 
 
