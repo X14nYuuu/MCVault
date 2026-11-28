@@ -18,6 +18,9 @@ config.json.tmp
 error.log
 *.log
 
+# ---- 工作区里工具生成的临时记录（清理清单之类）----
+.workbuddy/
+
 # ---- 备份仓库 / 存档目录误放进来时 ----
 .trash/
 minecraftWorlds/

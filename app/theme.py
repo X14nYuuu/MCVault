@@ -1,20 +1,28 @@
-"""方块云匣 - 深色主题"""
+"""方块云匣 - 配色与样式表
+
+两套主题：深色（默认，原来的观感）和浅色。
+切换时不能换掉 `P` 这个对象本身 —— 各模块是用 `from .theme import P` 拿的引用，
+只有就地改字段，已经拿到引用的地方才看得到新颜色。
+"""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 
 @dataclass(frozen=True)
 class Palette:
+    # 底板
     bg: str = "#0D1117"
     bg2: str = "#111823"
     card: str = "#161E28"
     card_hover: str = "#1C2632"
     card_sel: str = "#1B2A22"
     line: str = "#243040"
+    # 文字
     text: str = "#E9F0F8"
     text_dim: str = "#8FA2B7"
     text_faint: str = "#5B6B7E"
+    # 语义色
     accent: str = "#4ADE80"
     accent_dark: str = "#22A55B"
     accent_soft: str = "#16301F"
@@ -27,8 +35,108 @@ class Palette:
     red: str = "#F87171"
     red_soft: str = "#2E1A1A"
 
+    # ---- 派生色：QSS 与内联样式里那些需要单独一档的颜色 ----
+    # 深色主题下这些值就是原先写死在样式表里的那几串，所以观感与旧版一致
+    on_accent: str = "#07130C"        # 主按钮 / logo 上的字色
+    on_amber: str = "#231A05"         # 琥珀色圆标上的字色
+    accent_hover: str = "#5CEA8E"
+    accent_dis_bg: str = "#1E3A28"    # 主按钮禁用态
+    accent_dis_fg: str = "#4C6B57"
+    accent_soft_line: str = "#1E4A33"  # 选中态描边
+    chip_bg: str = "#1A2029"          # 类型小标签 / 灰态徽标底
+    hover_line: str = "#33445B"
+    sunken: str = "#0F151D"           # 按钮按下时的凹陷底
+    disabled_bg: str = "#131A23"
+    disabled_line: str = "#1C2531"
+    red_line: str = "#5A2A2A"
+    amber_line: str = "#5A4420"       # 琥珀色提示框的描边
+    banner_line: str = "#4A3C18"      # 顶部提示条的下边框
+    snap_hover_bg: str = "#141C27"
+    scroll: str = "#2A3646"
+    scroll_hover: str = "#3A4A5E"
 
-P = Palette()
+
+DARK = Palette()
+
+# 浅色不是简单地把深色反相：纯白底 + 纯黑字看久了刺眼，
+# 所以底用带一点蓝的灰，字用近黑；绿色加深到 #15803D，
+# 是为了白字压在绿底上时对比度够（4.6:1），亮绿配白字会糊成一片。
+LIGHT = Palette(
+    bg="#F4F6F9",
+    bg2="#FFFFFF",
+    card="#FFFFFF",
+    card_hover="#F1F5FA",
+    card_sel="#E9F7EF",
+    line="#E0E6EE",
+    text="#1C2531",
+    text_dim="#556376",
+    text_faint="#7A8798",
+    accent="#15803D",
+    accent_dark="#166534",
+    accent_soft="#E6F6EC",
+    blue="#2563EB",
+    blue_soft="#E8EFFE",
+    amber="#B45309",
+    amber_soft="#FDF3DC",
+    purple="#7C3AED",
+    purple_soft="#F1EBFE",
+    red="#DC2626",
+    red_soft="#FDECEC",
+    on_accent="#FFFFFF",
+    on_amber="#FFFFFF",
+    accent_hover="#16A34A",
+    accent_dis_bg="#DDEDE3",
+    accent_dis_fg="#93AFA0",
+    accent_soft_line="#B9E6CC",
+    chip_bg="#EEF2F7",
+    hover_line="#C8D3E2",
+    sunken="#EAEFF6",
+    disabled_bg="#F3F6FA",
+    disabled_line="#E5EAF1",
+    red_line="#F2C9C9",
+    amber_line="#EFD9A8",
+    banner_line="#EADFC0",
+    snap_hover_bg="#F8FBFF",
+    scroll="#C9D3E0",
+    scroll_hover="#AFBCCD",
+)
+
+THEMES: dict[str, Palette] = {"dark": DARK, "light": LIGHT}
+DEFAULT_THEME = "dark"
+
+
+class _Current:
+    """跟随主题变化的调色板单例（字段名与 Palette 一一对应）。"""
+
+    def __init__(self, pal: Palette):
+        self._name = DEFAULT_THEME
+        self.load(pal, DEFAULT_THEME)
+
+    def load(self, pal: Palette, name: str) -> None:
+        for f in fields(Palette):
+            setattr(self, f.name, getattr(pal, f.name))
+        self._name = name
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+
+P = _Current(DARK)
+
+
+def set_theme(name: str) -> str:
+    """切换全局调色板，返回真正生效的主题名。未知名字退回深色，不抛异常。"""
+    key = (name or "").strip().lower()
+    if key not in THEMES:
+        key = DEFAULT_THEME
+    P.load(THEMES[key], key)
+    return key
+
+
+def current_theme() -> str:
+    return P.name
+
 
 # 步进框（QSpinBox）尺寸：上下按钮必须用**像素**高度，不能用 50%。
 # Qt 的样式表不认百分比，`height: 50%` 会被解析成 50px，两个按钮就会互相
@@ -39,7 +147,8 @@ SPIN_BTN_W = 23           # 上/下按钮宽度
 SPIN_ARROW = 10           # 箭头图片显示尺寸
 
 
-def build_qss(p: Palette = P, assets: dict | None = None) -> str:
+def build_qss(p=None, assets: dict | None = None) -> str:
+    p = p or P
     a = assets or {}
     check = a.get("check", "")
     dash = a.get("dash", "")
@@ -80,7 +189,7 @@ QFrame#Card {{
 }}
 QFrame#Banner {{
     background: {p.amber_soft};
-    border-bottom: 1px solid #4A3C18;
+    border-bottom: 1px solid {p.banner_line};
 }}
 QLabel#SectionTitle {{ font-size: 12px; color: {p.text_dim}; font-weight: 600; }}
 QLabel#WorldName {{ font-size: 21px; font-weight: 700; }}
@@ -127,7 +236,7 @@ QPushButton#RowDel {{
 QPushButton#RowDel:hover {{
     color: {p.red};
     background: {p.red_soft};
-    border-color: #5A2A2A;
+    border-color: {p.red_line};
 }}
 
 /* ---------- 快照卡片 ---------- */
@@ -136,7 +245,7 @@ QFrame#SnapCard {{
     border: 1px solid {p.line};
     border-radius: 12px;
 }}
-QFrame#SnapCard:hover {{ border: 1px solid #33445B; background: #141C27; }}
+QFrame#SnapCard:hover {{ border: 1px solid {p.hover_line}; background: {p.snap_hover_bg}; }}
 QLabel#SnapTime {{ font-size: 13px; font-weight: 600; }}
 QLabel#SnapMeta {{ font-size: 11px; color: {p.text_faint}; }}
 QLabel#SnapNote {{ font-size: 11px; color: {p.text_dim}; }}
@@ -154,17 +263,17 @@ QPushButton {{
     color: {p.text};
     font-size: 12px;
 }}
-QPushButton:hover {{ background: {p.card_hover}; border-color: #33445B; }}
-QPushButton:pressed {{ background: #0F151D; }}
-QPushButton:disabled {{ color: {p.text_faint}; border-color: #1C2531; background: #131A23; }}
+QPushButton:hover {{ background: {p.card_hover}; border-color: {p.hover_line}; }}
+QPushButton:pressed {{ background: {p.sunken}; }}
+QPushButton:disabled {{ color: {p.text_faint}; border-color: {p.disabled_line}; background: {p.disabled_bg}; }}
 
 QPushButton#Primary {{
     background: {p.accent}; border: 1px solid {p.accent};
-    color: #07130C; font-weight: 700;
+    color: {p.on_accent}; font-weight: 700;
 }}
-QPushButton#Primary:hover {{ background: #5CEA8E; border-color: #5CEA8E; }}
+QPushButton#Primary:hover {{ background: {p.accent_hover}; border-color: {p.accent_hover}; }}
 QPushButton#Primary:pressed {{ background: {p.accent_dark}; }}
-QPushButton#Primary:disabled {{ background: #1E3A28; border-color: #1E3A28; color: #4C6B57; }}
+QPushButton#Primary:disabled {{ background: {p.accent_dis_bg}; border-color: {p.accent_dis_bg}; color: {p.accent_dis_fg}; }}
 
 QPushButton#Ghost {{
     background: transparent; border: 1px solid transparent; color: {p.text_dim};
@@ -173,7 +282,7 @@ QPushButton#Ghost {{
 QPushButton#Ghost:hover {{ color: {p.text}; background: {p.card_hover}; }}
 
 QPushButton#Danger {{ color: {p.red}; }}
-QPushButton#Danger:hover {{ background: {p.red_soft}; border-color: #5A2A2A; }}
+QPushButton#Danger:hover {{ background: {p.red_soft}; border-color: {p.red_line}; }}
 
 QPushButton#Tiny {{
     padding: 4px 10px; font-size: 11px; border-radius: 8px;
@@ -193,7 +302,7 @@ QPushButton#Seg:hover {{ background: {p.card_hover}; color: {p.text}; }}
 QPushButton#Seg:checked {{
     background: {p.accent_soft};
     color: {p.accent};
-    border-color: #1E4A33;
+    border-color: {p.accent_soft_line};
 }}
 
 /* ---------- 输入控件 ---------- */
@@ -256,16 +365,16 @@ QCheckBox::indicator:indeterminate {{
 QScrollArea {{ border: none; background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{
-    background: #2A3646; border-radius: 5px; min-height: 32px;
+    background: {p.scroll}; border-radius: 5px; min-height: 32px;
 }}
-QScrollBar::handle:vertical:hover {{ background: #3A4A5E; }}
+QScrollBar::handle:vertical:hover {{ background: {p.scroll_hover}; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{
     background: none; border: none; height: 0;
 }}
 
 /* ---------- 进度条 ---------- */
 QProgressBar {{
-    background: #131A23; border: none; border-radius: 4px;
+    background: {p.disabled_bg}; border: none; border-radius: 4px;
     height: 6px; text-align: center; color: transparent;
 }}
 QProgressBar::chunk {{ background: {p.accent}; border-radius: 4px; }}

@@ -10,7 +10,7 @@ import os
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 
-_CACHE: dict[str, str] = {}
+_CACHE: dict[str, dict[str, str]] = {}   # 主题名 → {名称: 路径}
 _VER = 2          # 箭头画法版本，改图就 +1（文件名带版本，强制重建）
 
 
@@ -96,24 +96,44 @@ def _chevron(path: str, color: str = "#9FB0C4", size: int = 28):
     img.save(path, "PNG")
 
 
-def ensure() -> dict[str, str]:
-    """返回 {名称: 正斜杠绝对路径}。失败时返回空字典（样式会退化为无色块）。"""
-    if _CACHE:
-        return _CACHE
+def ensure(theme: str = "") -> dict[str, str]:
+    """返回 {名称: 正斜杠绝对路径}。失败时返回空字典（样式会退化为无色块）。
+
+    图是按主题出的：勾是「压在绿底上的那个颜色」，深色主题用深勾、浅色用白勾。
+    不同主题的文件名必须不同 —— 同名覆盖时磁盘上换了图，Qt 侧仍会拿着
+    已经加载过的旧 pixmap，切完主题勾还是旧颜色。
+    """
+    from . import theme as th
+
+    name = (theme or th.current_theme()).lower()
+    if name not in th.THEMES:
+        name = th.DEFAULT_THEME
+    if _CACHE.get(name):
+        return _CACHE[name]
+    pal = th.THEMES[name]
+    suf = "" if name == th.DEFAULT_THEME else f"_{name}"
+    colors = {"check": pal.on_accent, "dash": pal.accent, "arrow": pal.text_dim}
     try:
         d = _dir()
         # 文件名带版本号：改了画法就得换名字，否则磁盘上的旧图会被一直沿用。
         files = {
-            "check": (os.path.join(d, "check.png"), lambda f: _check(f)),
-            "dash": (os.path.join(d, "dash1.png"), lambda f: _dash(f)),
-            "up": (os.path.join(d, f"arrow_up{_VER}.png"), lambda f: _triangle(f, True)),
-            "down": (os.path.join(d, f"arrow_down{_VER}.png"), lambda f: _triangle(f, False)),
-            "chevron": (os.path.join(d, "chevron.png"), lambda f: _chevron(f)),
+            "check": (os.path.join(d, f"check{suf}.png"),
+                      lambda f: _check(f, color=colors["check"])),
+            "dash": (os.path.join(d, f"dash1{suf}.png"),
+                     lambda f: _dash(f, color=colors["dash"])),
+            "up": (os.path.join(d, f"arrow_up{_VER}{suf}.png"),
+                   lambda f: _triangle(f, True, color=colors["arrow"])),
+            "down": (os.path.join(d, f"arrow_down{_VER}{suf}.png"),
+                     lambda f: _triangle(f, False, color=colors["arrow"])),
+            "chevron": (os.path.join(d, f"chevron{suf}.png"),
+                        lambda f: _chevron(f, color=colors["arrow"])),
         }
+        out: dict[str, str] = {}
         for key, (path, maker) in files.items():
             if not os.path.isfile(path):
                 maker(path)
-            _CACHE[key] = path.replace("\\", "/")
+            out[key] = path.replace("\\", "/")
+        _CACHE[name] = out
         for stale in ("arrow_up.png", "arrow_down.png"):
             f = os.path.join(d, stale)
             if os.path.isfile(f):
@@ -123,4 +143,4 @@ def ensure() -> dict[str, str]:
                     pass
     except Exception:
         return {}
-    return _CACHE
+    return _CACHE.get(name, {})

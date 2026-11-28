@@ -9,12 +9,12 @@
 
 #define AppName "方块云匣"
 #ifndef AppVer
-  #define AppVer "1.0.1"
+  #define AppVer "1.0.2"
 #endif
 #define AppExe "方块云匣.exe"
 #define AppUrl "https://github.com/X14nYuuu/MCVault"
 #ifndef SrcDir
-  #define SrcDir "..\dist\方块云匣_v1.0.1_Win64"
+  #define SrcDir "..\dist\方块云匣_v1.0.2_Win64"
 #endif
 
 [Setup]

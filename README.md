@@ -35,8 +35,13 @@
 | **回收站** | 删掉的快照和整个世界都进 `<仓库>\.trash`，随时能放回来 |
 | **多选与清理** | 批量勾选删除；一键清理重复副本；自动快照只留最近 N 份，手动备份永不清理 |
 | **双视图** | 「存档库」按世界看（游戏里能看到的那些），「备份库」按世界分组折叠，翻历史用 |
+| **配色切换** | 深色 / 浅色两套，点顶栏右上角那个按钮即时切换，选择记在配置里，下次打开还是它 |
 
 ### 界面
+
+| 深色（默认） | 浅色 |
+|---|---|
+| ![深色](docs/screenshots/main.png) | ![浅色](docs/screenshots/light-theme.png) |
 
 | 备份库：按世界分组折叠 | 导出：逐份勾选 + 实时统计 |
 |---|---|
@@ -61,7 +66,7 @@ Chrome / Edge 对新发布、下载量少、又没有数字签名的 exe 会拦�
 
 ```powershell
 cd $env:USERPROFILE\Downloads
-Get-FileHash "MCVault-v1.0.1-win64-setup.exe" -Algorithm SHA256
+Get-FileHash "MCVault-v1.0.2-win64-setup.exe" -Algorithm SHA256
 ```
 
 每版的两个包的 SHA-256 写在对应 Release 正文里，对得上就是原封的文件。
@@ -70,7 +75,7 @@ Get-FileHash "MCVault-v1.0.1-win64-setup.exe" -Algorithm SHA256
 
 ### 方式一：安装版（最省事）
 
-到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `MCVault-v1.0.1-win64-setup.exe`（约 26 MB），双击，一路「下一步」。
+到 **[Releases](https://github.com/X14nYuuu/MCVault/releases/latest)** 下载 `MCVault-v1.0.2-win64-setup.exe`（约 26 MB），双击，一路「下一步」。
 
 - 装到 `%LOCALAPPDATA%\Programs\方块云匣`，**不需要管理员权限**，不弹 UAC
 - 自动创建桌面和开始菜单快捷方式，在「设置 → 应用」里能正常卸载
@@ -79,7 +84,7 @@ Get-FileHash "MCVault-v1.0.1-win64-setup.exe" -Algorithm SHA256
 
 ### 方式二：免安装版（绿色版，不想装东西就用这个）
 
-下载 `MCVault-v1.0.1-win64.zip`（约 36 MB），解压到任意**有写权限**的位置（桌面、D 盘、U 盘都行），双击里面的 **`方块云匣.exe`**。
+下载 `MCVault-v1.0.2-win64.zip`（约 36 MB），解压到任意**有写权限**的位置（桌面、D 盘、U 盘都行），双击里面的 **`方块云匣.exe`**。
 
 - 卸载就是删掉那个文件夹；存档和备份都不在里面，不会被误删
 - **不要放在 `C:\Program Files`** 这类受保护目录——程序要在自己旁边写配置

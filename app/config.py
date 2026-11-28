@@ -25,6 +25,7 @@ DEFAULTS = {
     "selected_uid": "",
     "window": {"w": 1180, "h": 740},
     "last_backup_at": "",
+    "theme": "dark",             # 界面配色：dark / light
 }
 
 
@@ -85,6 +86,8 @@ def load() -> dict:
         cfg["repo"] = ""          # 类型写错（写过 12345 之类）时不能让它带病往下走
     if not cfg.get("repo"):
         cfg["repo"] = paths.default_repo_dir()
+    if cfg.get("theme") not in ("dark", "light"):
+        cfg["theme"] = "dark"     # 老配置没有这一项 / 手改坏了，一律回深色
     return cfg
 
 
