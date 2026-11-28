@@ -1,0 +1,163 @@
+"""打 Windows 免安装版压缩包（Release 资产用）。
+
+做的事：
+  1. PyInstaller 打成 onedir 目录（exe + _internal）
+  2. 把 app_icon.ico 放到 exe 旁边（paths.app_dir() 打包后指向 exe 目录）
+  3. 删掉运行时产物（config.json / _assets / error.log），保证包是干净的
+  4. 附带文档 + 一份给普通用户看的 使用说明.txt
+  5. 压缩成 MCVault-v<版本>-win64.zip
+
+用法：
+    .venv\\Scripts\\python.exe tools\\make_release.py
+    .venv\\Scripts\\python.exe tools\\make_release.py --skip-build   # 只重新打包压缩
+
+注意：_assets 里的小图标是运行时画的，不需要随包分发，所以不带。
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP_NAME = "方块云匣"
+VERSION = "1.0.1"
+DIST = os.path.join(ROOT, "dist")
+BUILD = os.path.join(ROOT, "build")
+OUT_ZIP = os.path.join(ROOT, f"MCVault-v{VERSION}-win64.zip")
+
+DOCS = ["使用说明.md", "README.md", "LICENSE", "CHANGELOG.md"]
+
+README_TXT = """方块云匣 v{ver}
+给《我的世界》存档做多版本快照的桌面工具
+=============================================
+
+【怎么用】
+1. 把整个文件夹放到一个能长期保留的位置（桌面、D 盘都行）。
+   请不要放在 C:\\Program Files 这类受保护目录，程序要在自己旁边写配置。
+2. 双击「方块云匣.exe」。
+3. 第一次启动会自动找你的存档目录；找不到就在右上角「设置」里手动选。
+4. 想留一份底：点「立即备份」。之后退出游戏它会自动补一张。
+
+【第一次打开可能遇到的两个提示】
+· Windows 蓝框「已保护你的电脑」
+  → 点「更多信息」→「仍要运行」。这是因为 exe 没有花钱买数字签名，
+    不是病毒。程序完全本地运行，不联网。
+· 杀毒软件拦了一下
+  → 打包工具生成的 exe 常被误判。加信任或白名单即可。
+
+【它不会做什么】
+不联网、不上传、不需要账号。备份全部在你自己的硬盘上。
+
+【备份存在哪】
+默认：C:\\Users\\<你的用户名>\\Documents\\方块云匣存档
+可以在「设置」里改到 D 盘或网盘同步目录，这样换电脑也能带走。
+
+【卸载】
+直接删掉这个文件夹。
+注意：你的存档和备份都不在这个文件夹里，删程序不会动它们。
+想连备份一起清掉，去「设置」里看仓库路径，手动删那个目录。
+
+【要求】
+Windows 10 / 11 64 位。不需要安装 Python、不需要联网装依赖。
+
+【更多】
+详细用法见「使用说明.md」，版本记录见「CHANGELOG.md」。
+开源地址：https://github.com/X14nYuuu/MCVault
+"""
+
+
+def run(cmd: list[str]) -> None:
+    print("$", " ".join(cmd))
+    r = subprocess.run(cmd, cwd=ROOT)
+    if r.returncode != 0:
+        raise SystemExit(f"命令失败，返回码 {r.returncode}")
+
+
+def build() -> str:
+    pyi = os.path.join(os.path.dirname(sys.executable), "pyinstaller.exe")
+    if not os.path.isfile(pyi):
+        raise SystemExit(f"没找到 pyinstaller：{pyi}（先 pip install pyinstaller）")
+    for d in (DIST, BUILD):
+        shutil.rmtree(d, ignore_errors=True)
+    run([
+        pyi, "--noconfirm", "--clean", "--windowed",
+        "--name", APP_NAME,
+        "--icon", os.path.join(ROOT, "app_icon.ico"),
+        "--distpath", DIST, "--workpath", BUILD,
+        "--specpath", BUILD,
+        os.path.join(ROOT, "main.py"),
+    ])
+    return os.path.join(DIST, APP_NAME)
+
+
+def tidy(app_dir: str) -> None:
+    """图标搬到 exe 旁边，清掉运行时产物。"""
+    ico = os.path.join(ROOT, "app_icon.ico")
+    if os.path.isfile(ico):
+        shutil.copy2(ico, os.path.join(app_dir, "app_icon.ico"))
+    for junk in ("config.json", "error.log"):
+        p = os.path.join(app_dir, junk)
+        if os.path.isfile(p):
+            os.remove(p)
+    shutil.rmtree(os.path.join(app_dir, "_assets"), ignore_errors=True)
+    for name in DOCS:
+        src = os.path.join(ROOT, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(app_dir, name))
+    txt = os.path.join(app_dir, "使用说明.txt")
+    with open(txt, "w", encoding="utf-8-sig", newline="\r\n") as f:
+        f.write(README_TXT.format(ver=VERSION))
+
+
+def zip_up(app_dir: str) -> str:
+    """顶层放一层文件夹，解压出来不会撒一地文件。"""
+    inner = f"{APP_NAME}_v{VERSION}_Win64"
+    tmp = os.path.join(DIST, inner)
+    if os.path.abspath(app_dir) != os.path.abspath(tmp):
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.move(app_dir, tmp)
+    if os.path.exists(OUT_ZIP):
+        os.remove(OUT_ZIP)
+    n = 0
+    with zipfile.ZipFile(OUT_ZIP, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for base, _dirs, files in os.walk(tmp):
+            for fn in files:
+                full = os.path.join(base, fn)
+                arc = os.path.join(inner, os.path.relpath(full, tmp))
+                z.write(full, arc)
+                n += 1
+    return OUT_ZIP
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--skip-build", action="store_true", help="跳过 PyInstaller，只用现有 dist")
+    a = ap.parse_args()
+
+    if a.skip_build:
+        cand = os.path.join(DIST, f"{APP_NAME}_v{VERSION}_Win64")
+        app_dir = cand if os.path.isdir(cand) else os.path.join(DIST, APP_NAME)
+        if not os.path.isdir(app_dir):
+            raise SystemExit("dist 里没有可用的目录，去掉 --skip-build 重跑")
+    else:
+        app_dir = build()
+
+    tidy(app_dir)
+    out = zip_up(app_dir)
+
+    size = os.path.getsize(out) / 1024 / 1024
+    print(f"\n完成：{out}")
+    print(f"体积：{size:.1f} MB")
+    with zipfile.ZipFile(out) as z:
+        tops = sorted({n.filename.split("/")[1] for n in z.infolist()
+                       if n.filename.count("/") >= 1})
+        print(f"内含 {len(z.infolist())} 个文件，顶层：{tops}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

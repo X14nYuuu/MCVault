@@ -1821,7 +1821,10 @@ class MainWindow(QMainWindow):
             root = paths.preferred_save_root()
             if root:
                 self.cfg["save_roots"] = [root]
-                cfgmod.save(self.cfg)
+                try:
+                    cfgmod.save(self.cfg)   # 解压到只读目录（如 Program Files）时不能因此打不开
+                except OSError:
+                    pass
         self.worlds: list[store.WorldInfo] = []
         self.all_worlds: list[store.WorldInfo] = []
         self.lib_entries: dict[str, store.BackupEntry] = {}
