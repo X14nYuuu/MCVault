@@ -15,13 +15,17 @@ DEFAULTS = {
     "auto_interval_min": 10,
     "backup_on_exit": True,
     "only_if_changed": True,
-    "keep_auto": 8,              # 自动存档每个世界最多留几份（备份后 + 定时清理共用）
+    # 自动快照保留：最近 24 份按份数留（10 分钟一拍 ≈ 4 小时），
+    # 另外最近 14 天每天保底留一份 —— 只按份数留的话历史只有"份数 × 间隔"那么长
+    "keep_auto": 24,
+    "keep_days": 14,
     "cleanup_enabled": True,     # 定时清理旧自动存档
     "cleanup_interval_h": 24,    # 每 N 小时检查一次
     "cleanup_last_at": "",       # 上次真正清理完的时间（ISO）
     "cleanup_baseline": "",      # 计时起点：装上第一天记一次，之后不再改
     "compress_level": 1,         # 1=快速 6=标准 0=不压缩
     "process_names": list(proc.DEFAULT_PROCESS_NAMES),
+    "proc_preset": proc.PRESET_VERSION,   # process_names 是按第几版默认名单补过的
     "selected_uid": "",
     "window": {"w": 1180, "h": 740},
     "last_backup_at": "",
@@ -39,7 +43,26 @@ def load() -> dict:
         if isinstance(raw, dict):
             cfg.update({k: v for k, v in raw.items() if k in DEFAULTS})
     except (OSError, ValueError):
-        pass
+        raw = {}
+
+    if not isinstance(raw, dict):
+        raw = {}
+
+    # 老配置升级（只动"还是旧默认值"的字段，用户自己改过的不碰）
+    if "keep_days" not in raw and raw.get("keep_auto") == 8:
+        cfg["keep_auto"] = DEFAULTS["keep_auto"]      # 旧默认 8 份 → 24 份
+        cfg["keep_days"] = DEFAULTS["keep_days"]
+    try:
+        preset = int(raw.get("proc_preset", 0) or 0)
+    except (TypeError, ValueError):
+        preset = 0
+    if "process_names" in raw and preset < proc.PRESET_VERSION:
+        # 把新加进默认名单的进程名补进用户自己的名单，保留用户加的那些
+        have = {str(n).strip().lower() for n in cfg["process_names"]} if isinstance(cfg["process_names"], list) else set()
+        cfg["process_names"] = list(cfg["process_names"]) + [
+            n for n in proc.DEFAULT_PROCESS_NAMES if n.lower() not in have
+        ]
+        cfg["proc_preset"] = proc.PRESET_VERSION
 
     if not isinstance(cfg.get("save_roots"), list):
         cfg["save_roots"] = []
@@ -71,6 +94,7 @@ def load() -> dict:
         except (TypeError, ValueError):
             cfg["window"][k] = DEFAULTS["window"][k]
     for k, lo, hi in (("auto_interval_min", 1, 720), ("keep_auto", 1, 200),
+                      ("keep_days", 0, 365),
                       ("cleanup_interval_h", 1, 720), ("compress_level", 0, 9)):
         try:
             cfg[k] = max(lo, min(hi, int(cfg[k])))

@@ -7,7 +7,7 @@ import sys
 
 APP_NAME = "方块云匣"
 APP_SUB = "MC 存档管家"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.3"
 
 _GAME_HINTS = [
     ("网易版 PC", r"%APPDATA%\MinecraftPC_Netease_PB\minecraftWorlds"),
@@ -125,7 +125,9 @@ def preferred_save_root() -> str:
     for p in found:
         try:
             for n in os.listdir(p):
-                if os.path.isdir(os.path.join(p, n, "db")):
+                full = os.path.join(p, n)
+                # 基岩版看 db/，Java 版看 region/ —— 只认 db 会跳过只有 Java 的机器
+                if os.path.isdir(os.path.join(full, "db")) or os.path.isdir(os.path.join(full, "region")):
                     return p
         except OSError:
             continue
@@ -144,7 +146,9 @@ def standard_save_roots() -> list[tuple[str, str]]:
     """标准存档目录（不管存不存在都返回），用于导入时给选项。"""
     out = []
     for label, tpl in (("网易版 PC", r"%APPDATA%\MinecraftPC_Netease_PB\minecraftWorlds"),
-                       ("网易版 PE", r"%APPDATA%\MinecraftPE_Netease\minecraftWorlds")):
+                       ("网易版 PE", r"%APPDATA%\MinecraftPE_Netease\minecraftWorlds"),
+                       ("国际 Java 版", r"%APPDATA%\.minecraft\saves"),
+                       ("网易 Java 版", r"%MCLDownload%\Game\.minecraft\saves")):
         p = _expand(tpl)
         if p:
             out.append((label, p))

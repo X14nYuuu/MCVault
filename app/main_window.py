@@ -133,6 +133,8 @@ class WorldRow(QFrame):
                 meta_text = "云端存档 · 未下载到本地"
             else:
                 meta_text = f"{store.human_size(world.size)} · {snaps} 份备份"
+        if world.edition == store.EDITION_JAVA:
+            meta_text = "Java 版 · " + meta_text
         if auto:
             meta_text = "自动 · " + meta_text
         meta = QLabel(meta_text)
@@ -419,7 +421,13 @@ class SnapCard(QFrame):
         t.setObjectName("SnapTime")
         top.addWidget(t, 0, Qt.AlignVCenter)
 
-        meta = QLabel(f"{store.human_size(snap.bytes_)} · {snap.files} 个文件")
+        meta_txt = f"{store.human_size(snap.bytes_)} · {snap.files} 个文件"
+        if not snap.complete:
+            meta_txt += " · ⚠ 不完整"
+        meta = QLabel(meta_txt)
+        if not snap.complete:
+            meta.setToolTip("拍这份快照时游戏正在写存档，有文件没进包。\n"
+                            "包本身校验是好的，能恢复能进游戏，但可能少刚发生的变化 —— 优先用相邻时间的快照。")
         meta.setObjectName("SnapMeta")
         top.addWidget(meta, 0, Qt.AlignVCenter)
         top.addStretch(1)
@@ -928,8 +936,8 @@ class CheckDialog(QDialog):
         lay.addWidget(scroll, 1)
 
         note = QLabel(
-            "体检能查：zip 是否损坏、level.dat 能否解析、地形数据库（leveldb）文件是否齐全、"
-            "文件数是否为 0。\n"
+            "体检能查：zip 是否损坏、level.dat 能否解析、地形文件是否齐全"
+            "（基岩版查 leveldb 的 db/，Java 版查 region/ 的 .mca）、文件数是否为 0。\n"
             "体检查不出：游戏版本不兼容、行为包/模组缺失导致的世界异常 —— 这类问题只能进游戏看。"
         )
         note.setObjectName("Faint")
@@ -1668,6 +1676,15 @@ class SettingsDialog(QDialog):
         self.sp_keep.setFixedWidth(150)
         self.sp_keep.setFixedHeight(SPIN_H)
         r5.addWidget(self.sp_keep)
+        r5.addSpacing(12)
+        r5.addWidget(QLabel("并保留"))
+        self.sp_keep_days = QSpinBox()
+        self.sp_keep_days.setRange(0, 365)
+        self.sp_keep_days.setValue(int(cfg.get("keep_days") or 0))
+        self.sp_keep_days.setSuffix(" 天内每天 1 份")
+        self.sp_keep_days.setFixedWidth(170)
+        self.sp_keep_days.setFixedHeight(SPIN_H)
+        r5.addWidget(self.sp_keep_days)
         r5.addStretch(1)
         lay.addLayout(r5)
 
@@ -1693,7 +1710,10 @@ class SettingsDialog(QDialog):
         lay.addLayout(r6)
 
         tip3 = QLabel("只删最老的自动 / 退出 / 启动快照；手动备份和「恢复前」快照永远不动，"
-                      "每个世界至少留 1 份（删掉的进回收站，能捞回来）。")
+                      "每个世界至少留 1 份（删掉的进回收站，能捞回来）。\n"
+                      "只按份数留的话，历史长度 = 份数 × 间隔（10 分钟一拍、留 8 份只有 80 分钟）。"
+                      "「每天 1 份」是给远处兜底的：哪怕份数用完，半个月内每一天都还留得一份。"
+                      "填 0 关闭。")
         tip3.setObjectName("Faint")
         tip3.setWordWrap(True)
         lay.addWidget(tip3)
@@ -1711,7 +1731,8 @@ class SettingsDialog(QDialog):
         self.ed_proc = QLineEdit(", ".join(cfg["process_names"]))
         self.ed_proc.setCursorPosition(0)   # 从左边显示，别一进来就看到尾巴
         lay.addWidget(self.ed_proc)
-        tip = QLabel("默认已包含网易版 Minecraft.Windows.exe，一般不用改。多个用英文逗号分隔。")
+        tip = QLabel("默认已包含网易版 Minecraft.Windows.exe 和 Java 版 javaw.exe，一般不用改。"
+                     "多个用英文逗号分隔。注意：任何叫 javaw.exe 的程序都会被当成游戏在运行。")
         tip.setObjectName("Faint")
         tip.setWordWrap(True)
         lay.addWidget(tip)
@@ -1802,6 +1823,7 @@ class SettingsDialog(QDialog):
         c["auto_enabled"] = self.cb_auto.isChecked()
         c["auto_interval_min"] = self.sp_interval.value()
         c["keep_auto"] = self.sp_keep.value()
+        c["keep_days"] = self.sp_keep_days.value()
         c["cleanup_enabled"] = self.cb_cleanup.isChecked()
         c["cleanup_interval_h"] = self.sp_cleanup_h.value()
         c["backup_on_exit"] = self.cb_exit.isChecked()
@@ -3051,7 +3073,7 @@ class MainWindow(QMainWindow):
         last = self.cfg.get("last_backup_at") or "还没有备份过"
         if self.cfg.get("cleanup_enabled"):
             clean = (f"清理 开 · 每 {self.cfg.get('cleanup_interval_h', 24)} 小时"
-                     f" · 留 {self.cfg.get('keep_auto', 8)} 份自动存档")
+                     f" · 留 {self.cfg.get('keep_auto', 8)} 份 + {self.cfg.get('keep_days', 0)} 天内每天 1 份")
         else:
             clean = "清理 关"
         game = f"游戏运行中（{running}），此时备份的是当前落盘进度" if running else "游戏未运行"
@@ -3352,7 +3374,8 @@ class MainWindow(QMainWindow):
                 w.start()
                 return
             if job["type"] == "cleanup":
-                w = CleanupWorker(self.cfg["repo"], int(self.cfg["keep_auto"]), self)
+                w = CleanupWorker(self.cfg["repo"], int(self.cfg["keep_auto"]), self,
+                                  keep_days=int(self.cfg.get("keep_days") or 0))
                 w.done.connect(self._on_cleanup_done)
                 w.failed.connect(self._on_cleanup_failed)
                 self._worker = w
@@ -3409,13 +3432,16 @@ class MainWindow(QMainWindow):
         self._finish_worker()
         self.cfg["last_backup_at"] = datetime.now().strftime("%m-%d %H:%M")
         cfgmod.save(self.cfg)
-        store.prune_snapshots(self.cfg["repo"], snap.uid, self.cfg["keep_auto"])
+        store.prune_snapshots(self.cfg["repo"], snap.uid, self.cfg["keep_auto"],
+                              int(self.cfg.get("keep_days") or 0))
         self._refresh_worlds(keep_selection=True)
-        self.lb_right.setText(f"已备份「{snap.world_name}」 {store.human_size(snap.bytes_)}")
+        flag = "" if snap.complete else "（不完整：拍的时候游戏在写存档，已重试仍对不上，优先用相邻的快照）"
+        self.lb_right.setText(f"已备份「{snap.world_name}」 {store.human_size(snap.bytes_)}{flag}")
         if self.tray and not self.isVisible():
             self.tray.showMessage(
                 paths.APP_NAME,
-                f"已为「{snap.world_name}」保存快照（{store.human_size(snap.bytes_)}）",
+                f"已为「{snap.world_name}」保存快照（{store.human_size(snap.bytes_)}）"
+                + ("" if snap.complete else "　注意：这份不完整"),
                 QSystemTrayIcon.Information, 3000,
             )
         QTimer.singleShot(3500, self._set_idle)

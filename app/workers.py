@@ -102,10 +102,11 @@ class CleanupWorker(QThread):
     done = Signal(object)   # store.CleanupPlan
     failed = Signal(str)
 
-    def __init__(self, repo: str, keep: int, parent=None):
+    def __init__(self, repo: str, keep: int, parent=None, keep_days: int = 0):
         super().__init__(parent)
         self.repo = repo
         self.keep = keep
+        self.keep_days = keep_days
         self._cancel = False
 
     def cancel(self):
@@ -114,7 +115,8 @@ class CleanupWorker(QThread):
     def run(self):
         try:
             plan = store.cleanup_old_autos(
-                self.repo, self.keep, should_stop=lambda: self._cancel
+                self.repo, self.keep, should_stop=lambda: self._cancel,
+                keep_days=self.keep_days,
             )
             self.done.emit(plan)
         except OSError as exc:
@@ -224,6 +226,15 @@ class ImportWorker(QThread):
                         raise store.BackupError(
                             f"{os.path.basename(src)} 里没有 level.dat，不是有效的世界包"
                         )
+                    if store.detect_edition(staging) == store.EDITION_JAVA:
+                        # Java 版：文件夹名就是世界名，不走网易的 UUID + levelname.txt 那套
+                        adopted = store.import_java_world(
+                            staging, self.root,
+                            item.get("world_name") or item.get("folder") or "",
+                        )
+                        created.append(adopted["dir"])
+                        self.progress.emit(min(done_bytes, total), total, adopted["name"])
+                        continue
                     final = os.path.join(self.root, name)
                     if os.path.exists(final):
                         shutil.rmtree(final, ignore_errors=True)

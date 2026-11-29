@@ -6,6 +6,7 @@ r"""方块云匣 · 边界自查（专挑"看着没事、实际会坏"的情况�
 全部在临时目录里造假世界，不碰真实仓库和存档。
 """
 import json
+import gzip
 import os
 import shutil
 import stat
@@ -114,6 +115,8 @@ def t_vanish_during_backup():
     """游戏正在写存档时，某个文件在遍历后被删 —— 生成的快照必须仍能恢复。
 
     如果清单里记的 files 比 zip 里实际多，恢复时的"文件数校验"会永久性拒绝恢复。
+    另外这份快照必须被标记成「不完整」：以前只是悄悄跳过，清单只记实际写进
+    zip 的数量，表面看不出任何异常，用户拿去恢复会丢掉刚发生的进度。
     """
     base = fresh("vanish")
     save, repo = os.path.join(base, "save"), os.path.join(base, "repo")
@@ -137,11 +140,17 @@ def t_vanish_during_backup():
     assert snap.files == in_zip, (
         f"清单记 {snap.files} 个文件，zip 里只有 {in_zip} 个 —— 恢复时的数量校验会失败"
     )
+    assert snap.complete is False, "文件在备份途中消失了，这份快照必须标记成不完整"
+    ok, msg = store.verify_snapshot(snap)
+    assert not ok and "不完整" in msg, f"快速校验必须提示不完整：{ok} {msg}"
+    rep = store.check_snapshot(snap, deep=True)
+    assert rep.verdict == "warn", f"体检应是 warn 不是 {rep.verdict}"
+    assert any("不完整" in it.title for it in rep.items), "体检里没有不完整提示"
 
     target = os.path.join(save, "TARGETAAAA=")
     store.restore_snapshot(snap, target, repo, make_pre_snapshot=False)
     assert store.check_world_dir(target).verdict != "fail", "恢复出来的世界体检没过"
-    return f"{in_zip} 个文件，清单与 zip 一致，可正常恢复"
+    return f"{in_zip} 个文件，标记不完整且可正常恢复"
 
 
 # ---------------------------------------------------------------- 2. 回收站同名冲突
@@ -1036,10 +1045,196 @@ def t_popup_guard_desync():
     return "错位弹层按住，可见的不动，窗口保留给 Qt 复用"
 
 
+# ---------------------------------------------------------------- Java 版
+def jnbt_str(s):
+    b = s.encode("utf-8")
+    return struct.pack(">H", len(b)) + b
+
+
+def make_java_level_dat(name, dataver=3953):
+    """Java 的 level.dat：gzip 压缩的**大端** NBT，Data 里才有 LevelName。"""
+    out = bytearray()
+    out += b"\x0a" + jnbt_str("")                  # 根 compound（无名）
+    out += b"\x0a" + jnbt_str("Data")
+    out += b"\x08" + jnbt_str("LevelName") + jnbt_str(name)
+    out += b"\x03" + jnbt_str("DataVersion") + struct.pack(">i", dataver)
+    out += b"\x0a" + jnbt_str("Version")
+    out += b"\x08" + jnbt_str("Name") + jnbt_str("1.20.4")
+    out += b"\x00"                                  # Version 结束
+    out += b"\x00"                                  # Data 结束
+    out += b"\x00"                                  # 根结束
+    return gzip.compress(bytes(out))
+
+
+def make_java_world(path, name, with_region=True, bad_mca=False):
+    """一个完好的 Java 存档：没有 db/、没有 levelname.txt，地形在 region/。"""
+    os.makedirs(path, exist_ok=True)
+    with open(os.path.join(path, "level.dat"), "wb") as f:
+        f.write(make_java_level_dat(name))
+    with open(os.path.join(path, "session.lock"), "wb") as f:
+        f.write(b"lock")
+    if with_region:
+        os.makedirs(os.path.join(path, "region"), exist_ok=True)
+        with open(os.path.join(path, "region", "r.0.0.mca"), "wb") as f:
+            f.write(os.urandom(8192 + 4096 * 3))
+        if bad_mca:
+            with open(os.path.join(path, "region", "r.1.1.mca"), "wb") as f:
+                f.write(os.urandom(5000))            # 不是 4096 的倍数
+    return path
+
+
+def t_java_health_check():
+    """完好的 Java 存档曾被判成"没有 db 目录、结构损坏"，还会建议回滚。
+
+    体检必须按版本分开做：Java 看的是 region/ 的 .mca，不是 leveldb 的 db/。
+    """
+    base = fresh("java")
+    wd = make_java_world(os.path.join(base, "saves", "养老世界"), "养老世界")
+    assert store.detect_edition(wd) == store.EDITION_JAVA, "没认出 Java 版"
+    rep = store.check_world_dir(wd)
+    assert rep.verdict == "ok", (
+        f"完好 Java 存档被判 {rep.verdict}：{[(i.level, i.title) for i in rep.items]}"
+    )
+    assert rep.world_name == "养老世界"
+    assert rep.version_tag == "1.20.4", rep.version_tag
+
+    # WorldInfo 不能把 Java 世界标成"云端存档 · 未下载到本地"
+    wi = store.WorldInfo(uid="j", path=wd, name="养老世界", size=1, files=5,
+                         mtime=1, has_db=False, edition="java")
+    assert not wi.empty, "Java 世界被当成空壳，备份按钮会点不动"
+
+    # 新世界没 region/、区块文件长度不对 → warn，不是 fail
+    rep2 = store.check_world_dir(
+        make_java_world(os.path.join(base, "saves", "新世界"), "新世界", with_region=False))
+    assert rep2.verdict == "warn", rep2.verdict
+    rep3 = store.check_world_dir(
+        make_java_world(os.path.join(base, "saves", "坏区块"), "坏区块", bad_mca=True))
+    assert rep3.verdict == "warn", rep3.verdict
+    return "Java 存档体检 ok / warn 层级正确，不再误报坏档"
+
+
+def t_java_snapshot_roundtrip():
+    """Java 世界的备份 → 恢复 → 体检 → 快照体检，整条链路要通。"""
+    base = fresh("javart")
+    save, repo = os.path.join(base, "save"), os.path.join(base, "repo")
+    wd = make_java_world(os.path.join(save, "养老世界"), "养老世界")
+    snap = store.create_snapshot(wd, "养老世界", "养老世界", repo)
+    assert snap.complete
+
+    target = os.path.join(save, "恢复出来")
+    store.restore_snapshot(snap, target, repo, make_pre_snapshot=False)
+    rep = store.check_world_dir(target)
+    assert rep.verdict == "ok" and rep.edition == "java", (
+        f"恢复后体检 {rep.verdict}：{[(i.level, i.title) for i in rep.items]}"
+    )
+
+    srep = store.check_snapshot(snap, deep=True)
+    assert srep.verdict == "ok", (
+        f"快照体检 {srep.verdict}：{[(i.level, i.title) for i in srep.items if i.level != 'ok']}"
+    )
+    ok, msg = store.verify_snapshot(snap)
+    assert ok, msg
+    return "Java 快照备份/恢复/体检全链路通过"
+
+
+def t_java_zip_import():
+    """导入 Java 存档包：目录名 = 世界名本身，不能换成 UUID、不许塞 levelname.txt。"""
+    base = fresh("javaimport")
+    root = os.path.join(base, "saves")
+    src = make_java_world(os.path.join(base, "src", "原目录"), "山顶洞府")
+    zp = os.path.join(base, "pkg.zip")
+    with zipfile.ZipFile(zp, "w") as z:
+        for dp, _dn, fns in os.walk(src):
+            for fn in fns:
+                ap = os.path.join(dp, fn)
+                z.write(ap, os.path.relpath(ap, src).replace("\\", "/"))
+    info = store.peek_world_zip(zp)
+    assert info["world_name"] == "山顶洞府" and info["edition"] == "java", info
+
+    failed, created = [], []
+    w = ImportWorker([{"path": zp, "bytes": info["bytes"]}], root)
+    w.failed.connect(lambda m: failed.append(m))
+    w.done.connect(lambda lst: created.extend(lst))
+    w.run()
+    assert not failed, failed
+    assert len(created) == 1, created
+    name = os.path.basename(created[0])
+    assert name == "山顶洞府", f"Java 导入目录名是 {name!r}，世界列表会显示一串乱码"
+    assert not os.path.isfile(os.path.join(created[0], "levelname.txt")), \
+        "Java 世界不该被塞 levelname.txt（它没有这个文件）"
+    assert store.check_world_dir(created[0]).verdict == "ok"
+    return f"目录名保持「{name}」，体检通过"
+
+
+def t_keep_days_floor():
+    """只按份数清，历史只有"份数 × 间隔"长 —— 最近 N 天每天最后一份必须保住。"""
+    from datetime import datetime, timedelta
+    base = fresh("keepdays")
+    repo = os.path.join(base, "repo")
+    uid = "KD1"
+    now = datetime.now()
+    os.makedirs(store.repo_world_dir(repo, uid), exist_ok=True)
+    for i in range(30):                     # 每天隔 3 份，共 10 天
+        dt = now - timedelta(days=i // 3, minutes=i)
+        wd = make_world(os.path.join(base, f"g{i}"), "按天", pad=800)
+        s = store.create_snapshot(wd, uid, "按天", repo, kind="auto")
+        mp = store._manifest_path(s.archive)
+        m = json.load(open(mp, encoding="utf-8"))
+        m["stamp"] = dt.strftime("%Y%m%d-%H%M%S")
+        m["created_at"] = dt.isoformat(timespec="seconds")
+        json.dump(m, open(mp, "w", encoding="utf-8"), ensure_ascii=False)
+        new_zip = os.path.join(os.path.dirname(s.archive), f"{m['stamp']}_auto.zip")
+        os.rename(s.archive, new_zip)
+        os.rename(mp, store._manifest_path(new_zip))
+
+    snaps = store.list_snapshots(repo, uid)
+    plan = store.cleanup_old_autos(repo, 6, keep_days=14)
+    left = [s.stamp for s in store.list_snapshots(repo, uid)]
+    days = sorted({s.stamp[:8] for s in snaps}, reverse=True)[:14]
+    expected = {s.stamp for s in snaps[:6]}
+    for d in days:
+        expected.add(max(s.stamp for s in snaps if s.stamp[:8] == d))
+    assert set(left) == expected, (expected - set(left), set(left) - expected)
+    assert len(left) >= 14, f"按天兜底没生效，只剩 {len(left)} 份"
+    assert plan.count == 30 - len(expected)
+    return f"留 {len(left)} 份、覆盖 {len({x[:8] for x in left})} 天（只按份数只会剩 6 份）"
+
+
+def t_javaw_merges_into_old_config():
+    """老配置里存着没有 javaw.exe 的进程名单 → 补进去，用户自己加的不许动。"""
+    base = fresh("procmerge")
+    p = os.path.join(base, "config.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"process_names": ["Minecraft.Windows.exe", "自家的.exe"],
+                   "keep_auto": 8}, f)
+    old = os.environ.get("CUBEVAULT_CONFIG")
+    os.environ["CUBEVAULT_CONFIG"] = p
+    try:
+        cfg = cfgmod.load()
+        names = cfg["process_names"]
+        assert "javaw.exe" in names, f"javaw.exe 没补进老配置：{names}"
+        assert "自家的.exe" in names, "用户自己加的进程名被弄丢了"
+        assert names.count("javaw.exe") == 1, "不该重复补"
+        assert cfg["keep_auto"] == 24 and cfg["keep_days"] == 14, \
+            f"旧默认 8 份该升到 24 + 按天 14：{cfg['keep_auto']}/{cfg['keep_days']}"
+        # 用户已经自己加过 javaw.exe 的，不要重复
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"process_names": ["javaw.exe"]}, f)
+        cfg2 = cfgmod.load()
+        assert cfg2["process_names"].count("javaw.exe") == 1, cfg2["process_names"]
+        assert "Minecraft.Windows.exe" in cfg2["process_names"]
+    finally:
+        if old is None:
+            os.environ.pop("CUBEVAULT_CONFIG", None)
+        else:
+            os.environ["CUBEVAULT_CONFIG"] = old
+    return "javaw.exe 补进老名单，用户自留项原样保留"
+
+
 # ---------------------------------------------------------------- 主流程
 print("=" * 60)
 for title, fn in [
-    ("备份中途文件消失 → 快照仍可恢复", t_vanish_during_backup),
+    ("备份中途文件消失 → 标记不完整且可恢复", t_vanish_during_backup),
     ("回收站同名世界不互相覆盖", t_trash_same_name),
     ("反复恢复不留隐形垃圾", t_restore_trash_location),
     ("levelname.txt 带 BOM", t_bom_name),
@@ -1070,6 +1265,11 @@ for title, fn in [
     ("备份后清理与定时清理同规则", t_prune_still_works),
     ("自动备份按世界名兜底", t_auto_name_fallback),
     ("配置里的世界名兼容脏数据", t_auto_cfg_names_roundtrip),
+    ("完好 Java 存档不再被判坏档", t_java_health_check),
+    ("Java 快照备份恢复体检全链路", t_java_snapshot_roundtrip),
+    ("Java 存档包导入不改成 UUID 目录", t_java_zip_import),
+    ("按天保底，历史不再只有 80 分钟", t_keep_days_floor),
+    ("javaw.exe 补进老配置的进程名单", t_javaw_merges_into_old_config),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
     ("没跟着收起的弹层会被按住", t_popup_guard_desync),

@@ -15,7 +15,11 @@ DEFAULT_PROCESS_NAMES = [
     "Minecraft.exe",
     "MinecraftLauncher.exe",
     "mcw.exe",
+    "javaw.exe",               # Java 版：官方启动器和 PCL/HMCL 拉起来的都是它
 ]
+# 默认名单改过几次。老配置里存着旧名单，没有 javaw.exe —— "游戏运行中"和
+# "退出后自动备份"对 Java 版就一直不灵。靠这个版本号把新名字补进老配置。
+PRESET_VERSION = 2
 
 
 class PROCESSENTRY32(ctypes.Structure):

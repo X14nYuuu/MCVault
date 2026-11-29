@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import json
 import os
@@ -31,6 +32,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 SCHEMA = 1
+
+# 存档版本。地形数据的放法和 level.dat 的编码完全不同，体检必须分开做：
+#   bedrock —— 网易版 / 国际基岩版：db/ 里是 leveldb，level.dat 是「小端 NBT + 8 字节头」
+#   java    —— Java 版：region/ 里是 r.X.Z.mca，level.dat 是「gzip 压缩的大端 NBT」
+# 搞混了就会把完好的 Java 存档判成"没有 db 目录、结构损坏"。
+EDITION_BEDROCK = "bedrock"
+EDITION_JAVA = "java"
+
+EDITION_LABEL = {
+    EDITION_BEDROCK: "基岩版",
+    EDITION_JAVA: "Java 版",
+}
 
 KIND_LABEL = {
     "manual": "手动备份",
@@ -54,6 +67,10 @@ class BackupError(Exception):
     pass
 
 
+class _Restart(Exception):
+    """写 zip 写到一半源文件被游戏动了 —— 整份重来，别留下半截条目。"""
+
+
 # ---------------------------------------------------------------- 数据结构
 @dataclass
 class WorldInfo:
@@ -65,10 +82,24 @@ class WorldInfo:
     mtime: float
     has_db: bool
     root: str = ""
+    edition: str = ""          # java / bedrock / ""（认不出来）
 
     @property
     def empty(self) -> bool:
-        return self.files <= 2 or not self.has_db
+        """这个目录是不是"还没下载到本地"的空壳。
+
+        Java 版存档没有 db/，地形在 region/ 里 —— 只看 has_db 会把每一个正常
+        的 Java 世界都标成"云端存档 · 未下载到本地"，然后连备份按钮都不给点。
+        """
+        if self.files <= 2:
+            return True
+        if self.edition == EDITION_JAVA:
+            return False
+        return not self.has_db
+
+    @property
+    def edition_label(self) -> str:
+        return EDITION_LABEL.get(self.edition, "")
 
 
 @dataclass
@@ -84,6 +115,7 @@ class Snapshot:
     archive: str
     created_at: str
     source: str = ""
+    complete: bool = True      # 拍摄时源目录是否"拍完没变"（False = 边玩边备份漏了文件）
 
     @property
     def time_text(self) -> str:
@@ -111,6 +143,59 @@ def human_size(n: float) -> str:
 def _safe_uid(uid: str) -> str:
     keep = "".join(c for c in uid if c.isalnum() or c in "-_.")
     return keep or "world"
+
+
+def detect_edition(path: str) -> str:
+    """判断一个世界目录是 Java 版还是基岩版（认不出来返回空串）。
+
+    依据的是**文件本身**，不是目录名或用户设置：
+      1. 有 db/            → 基岩版（leveldb）
+      2. 有 region/ 或 playerdata/ → Java 版
+      3. level.dat 以 1F 8B 开头（gzip）→ Java 版
+      4. level.dat 前 8 字节是「小端版本号 + 长度」→ 基岩版
+      5. 有 levelname.txt  → 网易版/基岩版（Java 版没有这个文件）
+    """
+    if not path or not os.path.isdir(path):
+        return ""
+    if os.path.isdir(os.path.join(path, "db")):
+        return EDITION_BEDROCK
+    if os.path.isdir(os.path.join(path, "region")):
+        return EDITION_JAVA
+    if os.path.isdir(os.path.join(path, "playerdata")):
+        return EDITION_JAVA
+    try:
+        with open(os.path.join(path, "level.dat"), "rb") as f:
+            head = f.read(8)
+    except OSError:
+        head = b""
+    if head[:2] == b"\x1f\x8b":
+        return EDITION_JAVA
+    if len(head) == 8:
+        try:
+            ver, length = struct.unpack("<ii", head)
+        except struct.error:
+            ver, length = 0, 0
+        if 0 < ver <= 64 and 8 < length < 64 * 1024 * 1024:
+            return EDITION_BEDROCK
+    if os.path.isfile(os.path.join(path, "levelname.txt")):
+        return EDITION_BEDROCK
+    return ""
+
+
+def edition_of_names(names) -> str:
+    """按 zip 里的条目名判断版本（导入 / 体检包时用）。"""
+    db = region = False
+    for n in names:
+        n = n.replace("\\", "/")
+        if n.startswith("db/"):
+            db = True
+        elif n.startswith("region/") or n.startswith("playerdata/"):
+            region = True
+    if region:
+        return EDITION_JAVA
+    if db:
+        return EDITION_BEDROCK
+    return ""
 
 
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -396,6 +481,8 @@ def find_redundant_copies(worlds: list[WorldInfo]) -> list[WorldInfo]:
         except OSError:
             continue
         db = os.path.join(w.path, "db")
+        if not os.path.isdir(db):                       # Java 版：地形在 region/
+            db = os.path.join(w.path, "region")
         n = size = 0
         if os.path.isdir(db):
             for dp, _dn, fs in os.walk(db):
@@ -525,6 +612,7 @@ def scan_worlds(roots: list[str]) -> list[WorldInfo]:
                     mtime=mtime or ent.stat().st_mtime,
                     has_db=os.path.isdir(os.path.join(path, "db")),
                     root=root,
+                    edition=detect_edition(path),
                 )
             )
     worlds.sort(key=lambda w: w.mtime, reverse=True)
@@ -703,6 +791,7 @@ def list_snapshots(repo: str, uid: str | None = None) -> list[Snapshot]:
                     archive=archive,
                     created_at=m.get("created_at", ""),
                     source=m.get("source", ""),
+                    complete=bool(m.get("complete", True)),
                 )
             )
     out.sort(key=lambda s: s.stamp, reverse=True)
@@ -774,6 +863,91 @@ def snapshots_for(repo: str, uid: str, world_path: str) -> list[Snapshot]:
 
 
 # ---------------------------------------------------------------- 建快照
+COPY_RETRIES = 2          # 源目录在备份途中变了，最多再重拍几次
+COPY_RETRY_DELAY = 0.8    # 每次重试前等多久（秒，按次数递增）
+
+
+def _unlink(path: str) -> None:
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def _pause(seconds: float, cancel=None) -> None:
+    """可打断的小睡：取消时立刻抛 Cancelled，别让用户等完重试。"""
+    end = time.monotonic() + max(0.0, seconds)
+    while time.monotonic() < end:
+        if cancel and cancel():
+            raise Cancelled()
+        time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+
+
+def _zip_world_files(files, part: str, compress_level: int, progress, cancel):
+    """把 files 写进 part。
+
+    返回 (指纹, 实际写入数, 实际写入字节, 打开前就消失的文件, 写完发现大小变了的文件)。
+    指纹只算**真正进了包**的条目 —— 以前把没写进去的文件也算进指纹，导致这份
+    快照和源目录的指纹永远对不上，自动备份每次都会再拍一张。
+    """
+    fp = hashlib.sha1()
+    written = 0
+    written_bytes = 0
+    skipped: list[str] = []
+    changed: list[str] = []
+    total = sum(f[2] for f in files) or 1
+    done = 0
+
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=compress_level) as z:
+        for abs_p, rel, size, mtime in files:
+            if cancel and cancel():
+                raise Cancelled()
+            try:
+                zi = zipfile.ZipInfo(rel, date_time=time.localtime(mtime)[:6])
+            except (ValueError, OverflowError):
+                zi = zipfile.ZipInfo(rel, date_time=time.localtime()[:6])
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o600 << 16
+
+            try:
+                src = open(abs_p, "rb")
+            except OSError as exc:
+                if os.path.exists(abs_p):
+                    # 文件在、但读不了（被杀软/游戏锁住）—— 不能悄悄漏掉
+                    raise BackupError(f"读取失败：{rel}（{exc}）") from exc
+                skipped.append(rel)       # 遍历之后被游戏删了
+                continue
+
+            got = 0
+            try:
+                with src, z.open(zi, "w") as dst:
+                    while True:
+                        chunk = src.read(512 * 1024)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
+                        got += len(chunk)
+            except OSError:
+                # 写到一半源文件没了/被截断：这个条目已经脏了，整份重来
+                raise _Restart()
+
+            fp.update(rel.encode("utf-8", "surrogateescape"))
+            fp.update(b"\x00")
+            fp.update(str(size).encode())
+            fp.update(b"\x00")
+            fp.update(str(_mt_bucket(mtime)).encode())
+            fp.update(b"\n")
+            written += 1
+            written_bytes += got
+            done += got
+            if got != size:
+                changed.append(rel)
+            if progress:
+                progress(done, total)
+    return fp, written, written_bytes, skipped, changed
+
+
 def create_snapshot(
     world_path: str,
     uid: str,
@@ -803,52 +977,56 @@ def create_snapshot(
         archive = os.path.join(wdir, base + ".zip")
         n += 1
 
-    files = _walk_files(world_path)
-    total = sum(f[2] for f in files)
-    if not files:
+    if not _walk_files(world_path):
         raise BackupError("这个世界里没有任何文件（还没下载到本地？）")
 
     part = archive + ".part"
-    fp_hash = hashlib.sha1()
-    done = 0
-    written = 0          # 真正写进 zip 的文件数（有文件在遍历后消失时会比 len(files) 少）
+    # 进度条回退会让人以为卡住了：重试时把已完成的量钉在最大值
+    shown = {"done": 0}
+
+    def _report(done: int, total: int):
+        total = max(1, total)
+        done = min(max(done, shown["done"]), total)
+        shown["done"] = done
+        if progress:
+            progress(done, total)
+
+    attempt = 0
     try:
-        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=compress_level) as z:
-            for abs_p, rel, size, mtime in files:
-                if cancel and cancel():
-                    raise Cancelled()
-                fp_hash.update(rel.encode("utf-8", "surrogateescape"))
-                fp_hash.update(b"\x00")
-                fp_hash.update(str(size).encode())
-                fp_hash.update(b"\x00")
-                fp_hash.update(str(_mt_bucket(mtime)).encode())
-                fp_hash.update(b"\n")
-                try:
-                    zi = zipfile.ZipInfo(rel, date_time=time.localtime(mtime)[:6])
-                except (ValueError, OverflowError):
-                    zi = zipfile.ZipInfo(rel, date_time=time.localtime()[:6])
-                zi.compress_type = zipfile.ZIP_DEFLATED
-                zi.external_attr = 0o600 << 16
-                try:
-                    with open(abs_p, "rb") as src, z.open(zi, "w") as dst:
-                        shutil.copyfileobj(src, dst, 512 * 1024)
-                except OSError as exc:
-                    # 单个文件读不了（游戏正在写）→ 跳过，不毁掉整次备份
-                    if os.path.exists(abs_p):
-                        raise BackupError(f"读取失败：{rel}（{exc}）") from exc
-                    continue
-                done += size
-                written += 1
-                if progress:
-                    progress(done, total)
-        os.replace(part, archive)
+        while True:
+            attempt += 1
+            files = _walk_files(world_path)
+            if not files:
+                raise BackupError("这个世界里没有任何文件（还没下载到本地？）")
+            try:
+                fp, written, written_bytes, skipped, changed = _zip_world_files(
+                    files, part, compress_level, _report, cancel
+                )
+            except _Restart:
+                _unlink(part)
+                if attempt > COPY_RETRIES:
+                    raise BackupError("游戏一直在写存档，这个文件反复读不完；请退出游戏后再备份")
+                _pause(0.6 * attempt, cancel)
+                continue
+
+            # 写完回读一遍目录：游戏在你眼皮底下删了文件 / 又生成新文件，
+            # 都不能假装成功 —— 这份快照要么重来，要么老实标记成"不完整"。
+            before = {f[1] for f in files}
+            after = {f[1] for f in _walk_files(world_path)}
+            missing = sorted(before - after)
+            appeared = sorted(after - before)
+            if (missing or appeared or changed or skipped) and attempt <= COPY_RETRIES:
+                _unlink(part)
+                _pause(0.8 * attempt, cancel)
+                continue
+            break
     except BaseException:
-        try:
-            if os.path.exists(part):
-                os.remove(part)
-        except OSError:
-            pass
+        # 取消 / 出错都不许留 .part 半成品
+        _unlink(part)
         raise
+
+    complete = not (missing or appeared or changed or skipped)
+    os.replace(part, archive)
 
     manifest = {
         "schema": SCHEMA,
@@ -857,11 +1035,18 @@ def create_snapshot(
         "stamp": stamp,
         "kind": kind,
         "note": note,
-        "bytes": total,
+        "bytes": written_bytes,
         "files": written,
-        "fingerprint": fp_hash.hexdigest(),
+        "fingerprint": fp.hexdigest(),
         "created_at": now.isoformat(timespec="seconds"),
         "source": world_path,
+        # 边玩边备份的留痕：complete=False 的快照能用，但少了点什么，界面上要标出来
+        "complete": complete,
+        "retries": attempt - 1,
+        "missing": missing[:20],
+        "appeared": appeared[:20],
+        "changed": changed[:20],
+        "skipped": skipped[:20],
     }
     mp = _manifest_path(archive)
     tmp = mp + ".tmp"
@@ -875,12 +1060,13 @@ def create_snapshot(
         stamp=stamp,
         kind=kind,
         note=note,
-        bytes_=total,
+        bytes_=written_bytes,
         files=written,
-        fingerprint=fp_hash.hexdigest(),
+        fingerprint=fp.hexdigest(),
         archive=archive,
         created_at=manifest["created_at"],
         source=world_path,
+        complete=complete,
     )
 
 
@@ -1296,6 +1482,41 @@ def adopt_imported_world(world_dir: str, display_name: str = "") -> dict:
     return {"dir": final, "name": name, "renamed": renamed}
 
 
+def java_folder_name(title: str) -> str:
+    """Java 版的世界名**就是**文件夹名：去掉 Windows 不让用的字符，限个长度。"""
+    keep = "".join(c for c in str(title or "")
+                   if c not in '<>:"/\\|?*' and ord(c) >= 32)
+    keep = keep.strip().rstrip(". ")
+    return keep[:60] or "导入的世界"
+
+
+def import_java_world(staging: str, root: str, fallback_name: str = "") -> dict:
+    """Java 存档落地：目录名 = level.dat 里的世界名，不写 levelname.txt、不碰 config。
+
+    网易那套"目录名换成 UUID + 写 levelname.txt"对 Java 版是错的 ——
+    Java 直接拿文件夹名当世界名显示，换成 UUID 列表里就只剩一串看不懂的字符。
+    """
+    name = ""
+    try:
+        with open(os.path.join(staging, "level.dat"), "rb") as f:
+            _ed, info, _notes = level_dat_info(f.read(), EDITION_JAVA)
+        name = info["name"]
+    except (OSError, ValueError, struct.error, EOFError):
+        name = ""
+    base = java_folder_name(name or fallback_name)
+    try:
+        taken = {n.lower() for n in os.listdir(root)}
+    except OSError:
+        taken = set()
+    final = os.path.join(root, base)
+    n = 2
+    while os.path.basename(final).lower() in taken or os.path.exists(final):
+        final = os.path.join(root, f"{base} ({n})")
+        n += 1
+    os.rename(staging, final)
+    return {"dir": final, "name": os.path.basename(final), "renamed": True}
+
+
 def _archive_id_taken(root: str, archive_id: str, skip_uid: str) -> bool:
     """存档根目录里别的世界是不是已经用了这个 archive_id。"""
     try:
@@ -1481,6 +1702,9 @@ def verify_snapshot(snap: Snapshot) -> tuple[bool, str]:
             count = len([i for i in z.infolist() if not i.is_dir()])
             if snap.files and count != snap.files:
                 return False, f"文件数不符（清单 {snap.files}，实际 {count}）"
+        if not snap.complete:
+            # 包本身没问题，是拍的时候源目录还在被游戏改：少了几个文件
+            return False, f"不完整 · {count} 个文件（拍摄时游戏正在写存档，建议用相邻时间的快照）"
         return True, f"完整 · {count} 个文件"
     except (OSError, zipfile.BadZipFile) as exc:
         return False, f"快照损坏：{exc}"
@@ -1516,18 +1740,38 @@ def _auto_by_world(repo: str, uid: str | None = None) -> dict[str, list[Snapshot
 
 
 def cleanup_old_autos(repo: str, keep: int, uid: str | None = None,
-                      should_stop=None) -> CleanupPlan:
+                      should_stop=None, keep_days: int = 0) -> CleanupPlan:
     """定时清理：每个世界只留最新 `keep` 份自动存档，多出来的从**最老的**开始删。
 
     - `keep` 小于 1 会被当成 1：绝不把自动存档删干净（至少留一份能回滚）。
+    - `keep_days` 大于 0 时再多留一层：最近 N 天里**每天最后一份**不删。
+      只按份数删有个坑 —— 10 分钟一拍、留 8 份，历史就只有 80 分钟；
+      昨天下午那次"进错洞把家炸了"根本找不到昨天的档回。按天保底之后，
+      近期靠份数、远处靠天，历史一下子从"一个多小时"变成"半个月"。
     - 手动备份永不参与（`AUTO_KINDS` 不含 manual / pre-restore）。
     - 删除走 `delete_snapshot`，即移进仓库的 `.trash`，还能捞回来。
     - `should_stop` 是个无参函数，返回 True 表示用户在退出/取消，立刻收手。
     """
     keep = max(1, int(keep or 1))
+    keep_days = max(0, int(keep_days or 0))
     plan = CleanupPlan()
+    cutoff = time.time() - keep_days * 86400 if keep_days else 0
     for u, autos in _auto_by_world(repo, uid).items():
-        victims = autos[keep:]
+        protected = {id(s) for s in autos[:keep]}
+        if keep_days:
+            seen_days: set[str] = set()
+            for s in autos:                       # 已经是从新到旧
+                try:
+                    ts = time.mktime(time.strptime(s.stamp[:15], "%Y%m%d-%H%M%S"))
+                except (ValueError, OverflowError):
+                    continue
+                if ts < cutoff:
+                    break                          # 再往前的都超出天数了
+                day = s.stamp[:8]
+                if day not in seen_days:
+                    seen_days.add(day)             # 这一天最新的一份留着
+                    protected.add(id(s))
+        victims = [s for s in autos if id(s) not in protected]
         if not victims:
             continue
         hit = False
@@ -1548,10 +1792,10 @@ def cleanup_old_autos(repo: str, keep: int, uid: str | None = None,
     return plan
 
 
-def prune_snapshots(repo: str, uid: str, keep: int) -> list[str]:
+def prune_snapshots(repo: str, uid: str, keep: int, keep_days: int = 0) -> list[str]:
     """只清理自动类快照，手动备份永不自动删除。返回被删的 stamp 列表。"""
     # 备份完成后顺手清一次，和「定时清理」共用同一套规则
-    plan = cleanup_old_autos(repo, keep, uid=uid)
+    plan = cleanup_old_autos(repo, keep, uid=uid, keep_days=keep_days)
     return [s.stamp for s in plan.removed]
 
 
@@ -1574,6 +1818,7 @@ class CheckReport:
     source: str = ""
     world_name: str = ""
     version_tag: str = ""
+    edition: str = ""        # java / bedrock / ""（认不出来）
 
     @property
     def verdict(self) -> str:
@@ -1596,10 +1841,14 @@ class CheckReport:
 
 
 class _Nbt:
-    """够用的 Bedrock NBT 读取器：只取顶层标量，容器照常消费掉。"""
+    """够用的 NBT 读取器：只取顶层标量，容器照常消费掉。
 
-    def __init__(self, buf: bytes):
+    `endian` 区分两版存档：基岩版是小端（`<`），Java 版是大端（`>`）。
+    """
+
+    def __init__(self, buf: bytes, endian: str = "<"):
         self.b = buf
+        self.e = endian
         self.i = 0
         self.n = len(buf)
 
@@ -1614,19 +1863,19 @@ class _Nbt:
         return self._take(1)[0]
 
     def u16(self) -> int:
-        return struct.unpack("<H", self._take(2))[0]
+        return struct.unpack(self.e + "H", self._take(2))[0]
 
     def i32(self) -> int:
-        return struct.unpack("<i", self._take(4))[0]
+        return struct.unpack(self.e + "i", self._take(4))[0]
 
     def i64(self) -> int:
-        return struct.unpack("<q", self._take(8))[0]
+        return struct.unpack(self.e + "q", self._take(8))[0]
 
     def f32(self) -> float:
-        return struct.unpack("<f", self._take(4))[0]
+        return struct.unpack(self.e + "f", self._take(4))[0]
 
     def f64(self) -> float:
-        return struct.unpack("<d", self._take(8))[0]
+        return struct.unpack(self.e + "d", self._take(8))[0]
 
     def string(self) -> str:
         k = self.u16()
@@ -1634,9 +1883,9 @@ class _Nbt:
 
     def payload(self, t: int):
         if t == 1:
-            return struct.unpack("<b", self._take(1))[0]
+            return struct.unpack(self.e + "b", self._take(1))[0]
         if t == 2:
-            return struct.unpack("<h", self._take(2))[0]
+            return struct.unpack(self.e + "h", self._take(2))[0]
         if t == 3:
             return self.i32()
         if t == 4:
@@ -1710,6 +1959,70 @@ def inspect_level_dat(data: bytes) -> tuple[dict, list[str]]:
     return root, notes
 
 
+def inspect_java_level_dat(data: bytes) -> tuple[dict, list[str]]:
+    """Java level.dat = gzip 压缩的**大端** NBT（没有 8 字节版本头）。
+
+    里面是一棵 `{Data: {LevelName, DataVersion, ...}, Version: {Name}}`。
+    """
+    notes: list[str] = []
+    if data[:2] == b"\x1f\x8b":
+        try:
+            body = gzip.decompress(data)
+        except (OSError, EOFError) as exc:
+            raise ValueError(f"gzip 解不开（{exc}），文件可能被截断") from exc
+    else:
+        body = data
+        notes.append("没有 gzip 头，正常的 Java 存档是压缩的")
+    if len(body) < 4:
+        raise ValueError(f"解压后只有 {len(body)} 字节，不可能是正常存档")
+    if body[0] != 0x0A:
+        raise ValueError("NBT 不是以 TAG_Compound 开头，level.dat 结构损坏")
+    r = _Nbt(body, ">")
+    r.i = 1
+    try:
+        name_len = r.u16()
+        r._take(name_len)
+    except ValueError:
+        pass
+    return r.compound(), notes
+
+
+def level_dat_info(data: bytes, edition: str = "") -> tuple[str, dict, list[str]]:
+    """两版存档统一入口：返回 (版本, 体检关心的字段, 说明)。
+
+    字段：`name`（世界名）、`version`（给人看的版本描述）、`last_opened`。
+    """
+    ed = edition or (EDITION_JAVA if data[:2] == b"\x1f\x8b" else EDITION_BEDROCK)
+    if ed == EDITION_JAVA:
+        root, notes = inspect_java_level_dat(data)
+        data_c = root.get("Data") if isinstance(root.get("Data"), dict) else root
+        name = data_c.get("LevelName")
+        ver = ""
+        for holder in (data_c.get("Version"), root.get("Version")):
+            if isinstance(holder, dict) and isinstance(holder.get("Name"), str):
+                ver = holder["Name"]
+                break
+        dv = data_c.get("DataVersion")
+        info = {
+            "name": name if isinstance(name, str) else "",
+            "version": ver or (f"数据版本 {dv}" if isinstance(dv, int) else ""),
+            "last_opened": "",
+        }
+        return ed, info, notes
+
+    root, notes = inspect_level_dat(data)
+    lname = root.get("LevelName")
+    sv = root.get("StorageVersion")
+    lov = root.get("lastOpenedWithVersion")
+    info = {
+        "name": lname if isinstance(lname, str) else "",
+        "version": f"存储版本 {sv}" if isinstance(sv, int) else "",
+        "last_opened": (".".join(str(x) for x in lov[:4])
+                        if isinstance(lov, list) and lov else ""),
+    }
+    return ed, info, notes
+
+
 def _check_db(db_dir: str, rep: CheckReport, prefix: str = ""):
     if not os.path.isdir(db_dir):
         rep.add("fail", f"{prefix}没有 db 目录", "没有地形数据，游戏会当成空世界重新生成")
@@ -1773,6 +2086,43 @@ def _check_db(db_dir: str, rep: CheckReport, prefix: str = ""):
     # 0 字节的 .log 是 leveldb 正常的空写入日志，不报警
 
 
+def _check_region(world_path: str, rep: CheckReport, prefix: str = ""):
+    """Java 版的地形检查：region/r.X.Z.mca，每个文件是 4KB 扇区的整数倍。"""
+    region = os.path.join(world_path, "region")
+    if not os.path.isdir(region):
+        # 新建、还没保存过的 Java 世界就没有 region/，判 fail 会误伤
+        rep.add("warn", f"{prefix}没有 region 目录",
+                "Java 版的地形都在这里；新建后还没保存过的世界会是空的")
+        return
+    try:
+        entries = os.listdir(region)
+    except OSError as exc:
+        rep.add("fail", f"{prefix}region 目录读不了", str(exc))
+        return
+    mca = sorted(n for n in entries if re.fullmatch(r"r\.-?\d+\.-?\d+\.mca", n))
+    if not mca:
+        rep.add("warn", f"{prefix}region 里还没有地形文件（.mca）",
+                "新建后还没进去过的世界就是这样，进游戏保存后会生成")
+        return
+
+    bad: list[tuple[str, str]] = []
+    for n in mca:
+        try:
+            size = os.path.getsize(os.path.join(region, n))
+        except OSError:
+            bad.append((n, "读不了"))
+            continue
+        if size < 8192 or size % 4096:
+            # 头部 8KB 是区块索引；整个文件必须是 4KB 的整数倍
+            bad.append((n, f"{size} 字节"))
+    if bad:
+        rep.add("warn", f"{prefix}有 {len(bad)} 个地形文件长度不对",
+                "、".join(f"{n}（{why}）" for n, why in bad[:3])
+                + "　可能没复制完整，建议换相邻时间的快照对比")
+    else:
+        rep.add("ok", f"{prefix}有 {len(mca)} 个地形文件（.mca）", "长度与区块索引都正常")
+
+
 def peek_world_zip(path: str) -> dict:
     """不开工先看一眼：这个 zip 是什么世界、要不要剥掉一层顶层文件夹。
 
@@ -1781,7 +2131,7 @@ def peek_world_zip(path: str) -> dict:
     """
     out = {
         "path": path, "folder": "", "world_name": "", "files": 0, "bytes": 0,
-        "prefix": "", "has_level": False, "error": "",
+        "prefix": "", "has_level": False, "error": "", "edition": "",
     }
     try:
         with zipfile.ZipFile(path) as z:
@@ -1805,27 +2155,36 @@ def peek_world_zip(path: str) -> dict:
             out["prefix"] = prefix
             rel = {n[len(prefix):]: n for n in names}
             out["has_level"] = "level.dat" in rel
+            out["edition"] = edition_of_names(rel)
             out["folder"] = (prefix.rstrip("/") if prefix
                              else os.path.splitext(os.path.basename(path))[0])
             if out["has_level"]:
                 try:
-                    root, _notes = inspect_level_dat(z.read(rel["level.dat"]))
-                    name = root.get("LevelName")
-                    if isinstance(name, str):
-                        out["world_name"] = name
-                except (ValueError, struct.error, OSError):
+                    data = z.read(rel["level.dat"])
+                    ed, info, _notes = level_dat_info(data, out["edition"])
+                    out["edition"] = ed
+                    if info["name"]:
+                        out["world_name"] = info["name"]
+                except (ValueError, struct.error, OSError, EOFError):
                     pass
     except (OSError, zipfile.BadZipFile) as exc:
         out["error"] = f"打不开：{exc}"
     return out
 
 
-def check_world_dir(world_path: str) -> CheckReport:
-    """体检一个磁盘上的世界目录（恢复后的实际状态）。"""
+def check_world_dir(world_path: str, edition: str = "") -> CheckReport:
+    """体检一个磁盘上的世界目录（恢复后的实际状态）。
+
+    Java 版和基岩版的地形放法完全不同，`edition` 不传就按文件自己认；
+    绝不能拿基岩版的标准（db/ + leveldb）去量 Java 存档。
+    """
     rep = CheckReport(source=world_path)
     if not os.path.isdir(world_path):
         rep.add("fail", "世界目录不存在", world_path)
         return rep
+
+    ed = edition or detect_edition(world_path)
+    rep.edition = ed
 
     level = os.path.join(world_path, "level.dat")
     if not os.path.isfile(level):
@@ -1834,43 +2193,45 @@ def check_world_dir(world_path: str) -> CheckReport:
         try:
             with open(level, "rb") as f:
                 data = f.read()
-            root, notes = inspect_level_dat(data)
+            ed, info, notes = level_dat_info(data, ed)
+            rep.edition = ed
             for nt in notes:
                 rep.add("warn", "level.dat 头部提醒", nt)
-            lname = root.get("LevelName")
-            if isinstance(lname, str) and lname:
-                rep.world_name = lname
-                rep.add("ok", "level.dat 能正常解析", f"世界名：{lname}")
+            if info["name"]:
+                rep.world_name = info["name"]
+                rep.add("ok", "level.dat 能正常解析", f"世界名：{info['name']}")
             else:
                 rep.add("warn", "level.dat 里没读到世界名",
                         "可能能进游戏，但世界列表里会显示成文件夹名")
-            sv = root.get("StorageVersion")
-            if isinstance(sv, int):
-                rep.version_tag = f"存储版本 {sv}"
-                rep.add("ok", "存档版本字段正常", rep.version_tag)
-            lov = root.get("lastOpenedWithVersion")
-            if isinstance(lov, list) and lov:
-                rep.add("ok", "记录了最后打开的游戏版本", ".".join(str(x) for x in lov[:4]))
-        except (OSError, ValueError, struct.error) as exc:
+            if info["version"]:
+                rep.version_tag = info["version"]
+                rep.add("ok", "存档版本字段正常", info["version"])
+            if info["last_opened"]:
+                rep.add("ok", "记录了最后打开的游戏版本", info["last_opened"])
+        except (OSError, ValueError, struct.error, EOFError) as exc:
             rep.add("fail", "level.dat 解析失败", f"{exc}（这个存档大概率打不开）")
 
-    name_txt = os.path.join(world_path, "levelname.txt")
-    if os.path.isfile(name_txt):
-        try:
-            with open(name_txt, "r", encoding="utf-8-sig", errors="replace") as f:
-                txt = f.read().strip().strip("\ufeff")
-            if rep.world_name and txt and txt != rep.world_name:
-                # 改名（工具里的"重名加后缀"）只会改 levelname.txt 和 config，
-                # level.dat 里的 LevelName 原样保留 —— 这是正常状态，不是问题
-                rep.add("ok", "显示名已改过", f"{txt!r}（level.dat 里仍是 {rep.world_name!r}，不影响进游戏）")
-            elif txt:
-                rep.add("ok", "levelname.txt 正常", txt)
-        except OSError:
-            rep.add("warn", "levelname.txt 读不出来", "")
+    if rep.edition == EDITION_JAVA:
+        _check_region(world_path, rep)
     else:
-        rep.add("warn", "没有 levelname.txt", "世界列表里可能显示成文件夹名")
+        name_txt = os.path.join(world_path, "levelname.txt")
+        if os.path.isfile(name_txt):
+            try:
+                with open(name_txt, "r", encoding="utf-8-sig", errors="replace") as f:
+                    txt = f.read().strip().strip("\ufeff")
+                if rep.world_name and txt and txt != rep.world_name:
+                    # 改名（工具里的"重名加后缀"）只会改 levelname.txt 和 config，
+                    # level.dat 里的 LevelName 原样保留 —— 这是正常状态，不是问题
+                    rep.add("ok", "显示名已改过",
+                            f"{txt!r}（level.dat 里仍是 {rep.world_name!r}，不影响进游戏）")
+                elif txt:
+                    rep.add("ok", "levelname.txt 正常", txt)
+            except OSError:
+                rep.add("warn", "levelname.txt 读不出来", "")
+        else:
+            rep.add("warn", "没有 levelname.txt", "世界列表里可能显示成文件夹名")
 
-    _check_db(os.path.join(world_path, "db"), rep)
+        _check_db(os.path.join(world_path, "db"), rep)
 
     if os.path.isfile(os.path.join(world_path, "level.dat_old")):
         rep.add("ok", "有 level.dat_old 旧档", "游戏上次保存的上一版，属于正常现象")
@@ -1912,6 +2273,11 @@ def check_snapshot(snap: Snapshot, deep: bool = True, progress=None,
         else:
             rep.add("ok", "zip 结构与 CRC 校验通过")
 
+        if not snap.complete:
+            rep.add("warn", "这份快照拍摄时不完整",
+                    "拍的时候游戏正在写存档，有文件没进包。能恢复、能进游戏，"
+                    "但可能少一点刚发生的变化 —— 优先用相邻时间的那份")
+
         infos = [i for i in zf.infolist() if not i.is_dir()]
         if snap.files and len(infos) != snap.files:
             rep.add("warn", "文件数与清单不符", f"清单 {snap.files}，实际 {len(infos)}")
@@ -1926,34 +2292,47 @@ def check_snapshot(snap: Snapshot, deep: bool = True, progress=None,
         if illegal:
             rep.add("fail", "包里有非法路径", ", ".join(illegal[:3]))
 
-        names = {i.filename for i in infos}
+        names = {i.filename.replace("\\", "/") for i in infos}
         if "level.dat" not in names:
             rep.add("fail", "包里没有 level.dat", "解压出来不是有效世界")
-        if not any(n.startswith("db/") for n in names):
-            rep.add("fail", "包里没有 db/ 目录", "没有地形数据")
+        ed = edition_of_names(names)
+        if not ed and "level.dat" in names:
+            # 新建的 Java 世界可能连 region/ 都还没有，只能靠 level.dat 的编码认
+            try:
+                ed = (EDITION_JAVA if zf.read("level.dat")[:2] == b"\x1f\x8b" else "")
+            except (OSError, zipfile.BadZipFile):
+                ed = ""
+        rep.edition = ed
 
         if "level.dat" in names:
             try:
                 data = zf.read("level.dat")
-                root, notes = inspect_level_dat(data)
+                ed2, info, notes = level_dat_info(data, ed)
+                rep.edition = ed2
+                ed = ed2
                 for nt in notes:
                     rep.add("warn", "level.dat 头部提醒", nt)
-                lname = root.get("LevelName")
-                if isinstance(lname, str) and lname:
-                    rep.world_name = lname
-                    rep.add("ok", "level.dat 能解析", f"世界名：{lname}")
+                if info["name"]:
+                    rep.world_name = info["name"]
+                    rep.add("ok", "level.dat 能解析", f"世界名：{info['name']}")
                 else:
                     rep.add("warn", "level.dat 里没读到世界名", "")
-                sv = root.get("StorageVersion")
-                if isinstance(sv, int):
-                    rep.version_tag = f"存储版本 {sv}"
-                    rep.add("ok", "存档版本字段正常", rep.version_tag)
-                lov = root.get("lastOpenedWithVersion")
-                if isinstance(lov, list) and lov:
-                    rep.add("ok", "记录了最后打开的游戏版本",
-                            ".".join(str(x) for x in lov[:4]))
-            except (OSError, ValueError, struct.error) as exc:
+                if info["version"]:
+                    rep.version_tag = info["version"]
+                    rep.add("ok", "存档版本字段正常", info["version"])
+                if info["last_opened"]:
+                    rep.add("ok", "记录了最后打开的游戏版本", info["last_opened"])
+            except (OSError, ValueError, struct.error, EOFError) as exc:
                 rep.add("fail", "level.dat 解不开", f"{exc}")
+
+        # 地形目录按版本各自把关，不能拿基岩版的 db/ 要求 Java 存档
+        if not ed:
+            rep.add("fail", "包里既没有 db/ 也没有 region/", "没有地形数据，不像一个完整的世界")
+        elif ed == EDITION_BEDROCK and not any(n.startswith("db/") for n in names):
+            rep.add("fail", "包里没有 db/ 目录", "没有地形数据")
+        elif ed == EDITION_JAVA and not any(n.startswith("region/") for n in names):
+            rep.add("warn", "包里没有 region/（Java 版）",
+                    "新建后还没保存过的世界就是这样；如果这不是新世界，说明包可能不完整")
 
         if not deep:
             return rep
@@ -1974,7 +2353,7 @@ def check_snapshot(snap: Snapshot, deep: bool = True, progress=None,
                 done += info.file_size
                 if progress:
                     progress(done, total)
-            deep_rep = check_world_dir(tmp)
+            deep_rep = check_world_dir(tmp, edition=rep.edition)
             # zip 里已经查过的项不重复报（level.dat 的字节和 CRC 都验过了）
             dup_prefix = ("level.dat", "levelname", "存档版本字段", "记录了最后打开",
                           "有 level.dat_old", "共 ")
