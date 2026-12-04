@@ -1263,6 +1263,16 @@ def t_feedback_privacy():
     assert "恢复没反应" in q["body"][0]
     assert "<details>" not in fb.build_body("只有描述", ""), "没勾诊断却混进了诊断"
 
+    # 纯文本版：给问卷/QQ/邮件用，不能混进 Markdown 的 <details>
+    plain = fb.build_plain("恢复没反应", diag)
+    assert "【我遇到了什么】" in plain and "【诊断信息】" in plain, plain[:80]
+    assert "<details>" not in plain
+    # 表单地址判断：留空回落到默认问卷；GitHub 仍走 issue；问卷按"打开表单"处理
+    assert fb.is_form_url(""), "留空应该回落到默认问卷"
+    assert fb.form_url({}) == fb.DEFAULT_FORM_URL
+    assert not fb.is_form_url(fb.GITHUB_NEW_ISSUE)
+    assert fb.is_form_url("https://wj.qq.com/s2/123456/abcdef")
+
     dest = os.path.join(fresh("fbbundle"), "反馈.zip")
     fb.write_bundle(dest, "我的描述", diag, "", contact="邮箱 test@example.com")
     with zipfile.ZipFile(dest) as z:

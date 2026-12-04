@@ -631,9 +631,21 @@ def t_feedback_ui():
 
     sd = SettingsDialog(win.cfg, parent=win)
     assert sd.btn_feedback.text() == "反馈问题…", "设置里没有反馈入口"
+
+    # 默认配置指向问卷：主按钮是"打开反馈表并复制"，复制的是纯文本（带诊断）
+    assert dlg.btn_web.text() == "打开反馈表并复制", dlg.btn_web.text()
+    p = dlg._plain()
+    assert "【诊断信息】" in p and "<details>" not in p
+    assert "3541264318@qq.com" in p
+
+    # 把地址指回 GitHub 时，回到 issue 流程
+    gd = FeedbackDialog(dict(win.cfg, feedback_url="https://github.com/X14nYuuu/MCVault/issues/new"),
+                        win.all_worlds, parent=win)
+    assert gd.btn_web.text() == "打开网页提交", gd.btn_web.text()
+    gd.close()
     dlg.close()
     sd.close()
-    return "反馈窗口可构建，诊断可开关，复制内容完整"
+    return "反馈窗口可构建，默认问卷模式，复制内容完整"
 
 
 def t_render():

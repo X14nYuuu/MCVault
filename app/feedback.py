@@ -25,6 +25,8 @@ GITHUB_NEW_ISSUE = "https://github.com/X14nYuuu/MCVault/issues/new"
 # 不该因为老配置没这个键就消失（v1.0.5 之前生成的 config.json 就没有这一项）。
 DEFAULT_QQ_GROUP = "657877170"
 DEFAULT_EMAIL = "3541264318@qq.com"
+# 反馈问卷（腾讯问卷）。配置里留空就用这个 —— 老配置没有这一项也照样能打开表单
+DEFAULT_FORM_URL = "https://wj.qq.com/s2/28948356/kdk0/"
 
 # issue 的 URL 不能无限长（浏览器/服务器大约 8KB 封顶），正文按这个上限截
 MAX_BODY = 5500
@@ -235,6 +237,36 @@ def build_body(user_text: str, diag: str = "") -> str:
     if len(body) > MAX_BODY:
         body = body[:MAX_BODY].rstrip() + "\n\n…（内容过长已截断，完整信息见附件）\n"
     return body
+
+
+def build_plain(user_text: str, diag: str = "") -> str:
+    """纯文本版：给问卷/收集表、QQ、邮件用。
+
+    GitHub 用 Markdown（带 <details> 折叠），但贴进表单输入框会变成一堆符号，
+    所以另出一份"方括号小标题"的纯文本。
+    """
+    text = (user_text or "").strip() or "（没有填写描述）"
+    out = f"【我遇到了什么】\n{text}\n"
+    if diag.strip():
+        out += f"\n【诊断信息】\n{diag.strip()}\n"
+    return out
+
+
+def is_form_url(url: str) -> bool:
+    """配置里的反馈地址是不是"外部表单"。
+
+    空 → 用默认问卷；指向 github.com 的新建 issue 按 GitHub 流程走；
+    其他（腾讯问卷、收集表、自家页面）都按"打开表单 + 复制内容"处理。
+    """
+    u = (url or "").strip().lower()
+    if not u:
+        u = DEFAULT_FORM_URL.lower()
+    return "github.com" not in u
+
+
+def form_url(cfg: dict) -> str:
+    """真正要打开的地址：配置优先，留空回落到默认问卷。"""
+    return (str(cfg.get("feedback_url") or "").strip() or DEFAULT_FORM_URL)
 
 
 def issue_url(title: str, body: str, base: str = "") -> str:

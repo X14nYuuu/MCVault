@@ -30,7 +30,7 @@ DEFAULTS = {
     "window": {"w": 1180, "h": 740},
     "last_backup_at": "",
     "theme": "dark",             # 界面配色：dark / light
-    "feedback_url": "",          # 空 = GitHub 反馈页；可换成问卷/收集表地址
+    "feedback_url": "https://wj.qq.com/s2/28948356/kdk0/",   # 反馈问卷；留空也回落到这个
     "feedback_email": "3541264318@qq.com",   # 反馈窗口里显示的联系邮箱
     "feedback_qq_group": "657877170",        # 反馈 QQ 群号
 }

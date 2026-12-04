@@ -1554,6 +1554,9 @@ class FeedbackDialog(QDialog):
         self.worlds = list(worlds or [])
         self.log_path = log_path or feedback.find_error_log()
         self._diag = feedback.collect(cfg, self.worlds, self.log_path)
+        # 反馈地址：默认腾讯问卷；配置指向 github.com 时走 issue，其他按"打开表单"处理
+        self._form_url = feedback.form_url(cfg)
+        self._form = feedback.is_form_url(self._form_url)
         self.setWindowTitle("反馈问题 · 方块云匣")
         self.setMinimumWidth(640)
 
@@ -1599,8 +1602,11 @@ class FeedbackDialog(QDialog):
         lay.addWidget(self.ed_diag)
         self._sync_diag()
 
-        privacy = QLabel("诊断信息里没有存档内容；路径中的用户名会替换成 <用户>。"
-                         "程序不上传任何东西 —— 你点「打开网页提交」后，还要在浏览器里点一下提交，才会真正发出去。")
+        privacy = QLabel(
+            "诊断信息里没有存档内容；路径中的用户名会替换成 <用户>。"
+            + ("程序不上传任何东西 —— 点「打开反馈表并复制」只是打开浏览器、把内容放进剪贴板，"
+               "提交由你在表单里完成。" if self._form else
+               "程序不上传任何东西 —— 你点「打开网页提交」后，还要在浏览器里点一下提交，才会真正发出去。"))
         privacy.setObjectName("Faint")
         privacy.setWordWrap(True)
         lay.addWidget(privacy)
@@ -1613,9 +1619,11 @@ class FeedbackDialog(QDialog):
             lay.addWidget(lb_contact)
 
         btns = QHBoxLayout()
-        self.btn_web = QPushButton("打开网页提交")
+        self.btn_web = QPushButton("打开反馈表并复制" if self._form else "打开网页提交")
         self.btn_web.setObjectName("Primary")
-        self.btn_web.setToolTip("打开预填好的 GitHub 反馈页；没有 GitHub 账号就用「复制反馈内容」发给作者")
+        self.btn_web.setToolTip(
+            "打开问卷/收集表，并自动复制填写的内容（粘贴到表单里即可）" if self._form
+            else "打开预填好的 GitHub 反馈页；没有 GitHub 账号就用「复制反馈内容」发给作者")
         self.btn_web.clicked.connect(self._open_web)
         btns.addWidget(self.btn_web)
         self.btn_copy = QPushButton("复制反馈内容")
@@ -1648,6 +1656,11 @@ class FeedbackDialog(QDialog):
         diag = self._diag if self.cb_diag.isChecked() else ""
         return feedback.build_body(self.ed_text.toPlainText(), diag)
 
+    def _plain(self) -> str:
+        diag = self._diag if self.cb_diag.isChecked() else ""
+        return (feedback.build_plain(self.ed_text.toPlainText(), diag)
+                + feedback.contact_footer(self.cfg))
+
     def _title(self) -> str:
         return feedback.default_title(self.ed_text.toPlainText())
 
@@ -1662,6 +1675,9 @@ class FeedbackDialog(QDialog):
     def _open_web(self):
         if not self._require_text():
             return
+        if self._form:
+            self._open_form()
+            return
         title, body = self._title(), self._body()
         base = str(self.cfg.get("feedback_url") or "")
         # URL 太长有些浏览器会拒；这种情况把完整正文放剪贴板，网页只留一句提示
@@ -1670,12 +1686,7 @@ class FeedbackDialog(QDialog):
             QApplication.clipboard().setText(f"{title}\n\n{body}")
             body = "（反馈内容较长，已复制到剪贴板，请在下方按 Ctrl+V 粘贴）\n"
         url = feedback.issue_url(title, body, base)
-        opened = False
-        try:
-            import webbrowser
-            opened = bool(webbrowser.open(url))
-        except Exception:                                # noqa: BLE001
-            opened = False
+        opened = self._browse(url)
         if not opened:
             QApplication.clipboard().setText(f"{title}\n\n{self._body()}")
             QMessageBox.information(
@@ -1690,11 +1701,35 @@ class FeedbackDialog(QDialog):
             "在打开的页面里确认内容，点「Submit new issue」才会真正发到我这里。\n" + extra,
         )
 
+    def _open_form(self):
+        """外部表单（问卷/收集表）：先把内容复制好，再打开页面，用户粘贴即可。"""
+        text = self._plain()
+        QApplication.clipboard().setText(text)
+        opened = self._browse(self._form_url)
+        if not opened:
+            QMessageBox.information(
+                self, "浏览器没打开",
+                "内容已经复制到剪贴板。\n\n"
+                f"手动打开这个地址，粘贴进去提交即可：\n{self._form_url}",
+            )
+            return
+        QMessageBox.information(
+            self, "表单已打开，内容已复制",
+            "把复制的内容粘贴到表单的问题描述里（Ctrl+V），再点提交。\n\n"
+            "诊断信息和联系方式都在里面了，不用另发。",
+        )
+
+    def _browse(self, url: str) -> bool:
+        try:
+            import webbrowser
+            return bool(webbrowser.open(url))
+        except Exception:                                # noqa: BLE001
+            return False
+
     def _copy_all(self):
         if not self._require_text():
             return
-        text = f"{self._title()}\n\n{self._body()}{feedback.contact_footer(self.cfg)}"
-        QApplication.clipboard().setText(text)
+        QApplication.clipboard().setText(f"{self._title()}\n\n{self._plain()}")
         self.btn_copy.setText("已复制 ✓")
         QTimer.singleShot(1800, lambda: self.btn_copy.setText("复制反馈内容"))
 
