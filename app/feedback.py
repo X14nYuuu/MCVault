@@ -30,6 +30,8 @@ MAX_LOG_LINES = 40
 
 # ---------------------------------------------------------------- 隐私
 _USER_IN_PATH = re.compile(r"(?i)([a-z]:\\users\\)[^\\\r\n\"']+")
+# 有些地方（JSON 手改、日志里的 URL）会出现正斜杠写法，也要盖住
+_USER_IN_PATH_FWD = re.compile(r"(?i)([a-z]:/users/)[^/\r\n\"']+")
 
 
 def redact(text: str) -> str:
@@ -43,6 +45,7 @@ def redact(text: str) -> str:
     if home:
         text = re.sub(re.escape(home), "%USERPROFILE%", text, flags=re.I)
     text = _USER_IN_PATH.sub(r"\1<用户>", text)
+    text = _USER_IN_PATH_FWD.sub(r"\1<用户>", text)
     return text
 
 
@@ -137,8 +140,8 @@ def collect(cfg: dict, worlds=None, log_path: str = "") -> str:
     repo = cfg.get("repo") or ""
     if repo:
         count = _snapshot_count(repo)
-        state = "读不了（盘没插？）" if count < 0 else f"{count} 份快照"
-        lines.append(f"备份仓库：{repo}（{state}）")
+        state = "读不了，盘可能没插" if count < 0 else f"{count} 份快照"
+        lines.append(f"备份仓库：{repo} · {state}")
 
     lines.append(
         "自动备份："

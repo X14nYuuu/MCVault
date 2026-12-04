@@ -1593,8 +1593,8 @@ class FeedbackDialog(QDialog):
 
         self.ed_diag = QPlainTextEdit()
         self.ed_diag.setReadOnly(True)
-        self.ed_diag.setMinimumHeight(120)
-        self.ed_diag.setMaximumHeight(180)
+        self.ed_diag.setMinimumHeight(140)
+        self.ed_diag.setMaximumHeight(210)
         self.ed_diag.setVisible(False)
         lay.addWidget(self.ed_diag)
         self._sync_diag()

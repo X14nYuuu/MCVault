@@ -1248,6 +1248,8 @@ def t_feedback_privacy():
     out = fb.redact(raw)
     assert "小明" not in out and "Alex" not in out, out
     assert "<用户>" in out, out
+    # 日志/JSON 里可能出现正斜杠写法，也不能漏
+    assert "Alice" not in fb.redact("C:/Users/Alice/Documents"), "正斜杠路径没脱敏"
 
     diag = fb.collect({"repo": "", "save_roots": [], "process_names": ["javaw.exe"]}, None, "")
     assert "程序版本" in diag and "系统：" in diag
