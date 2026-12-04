@@ -185,8 +185,16 @@ def install_excepthook() -> None:
             box.setWindowTitle("出错了")
             box.setText(body)
             box.setDetailedText(detail)
-            box.setStandardButtons(QMessageBox.Ok)
+            b_fb = box.addButton("反馈这个问题…", QMessageBox.ActionRole)
+            box.addButton("好", QMessageBox.AcceptRole)
             box.exec()
+            if box.clickedButton() is b_fb and _MAIN_WINDOW is not None:
+                # 崩溃信息自动填进反馈框：用户不用手抄 traceback
+                from app.main_window import FeedbackDialog
+                FeedbackDialog(_MAIN_WINDOW.cfg,
+                               getattr(_MAIN_WINDOW, "all_worlds", []),
+                               parent=_MAIN_WINDOW,
+                               prefill=f"{body}\n\n{detail}").exec()
         except Exception:
             pass
 

@@ -306,7 +306,7 @@ QPushButton#Seg:checked {{
 }}
 
 /* ---------- 输入控件 ---------- */
-QLineEdit, QSpinBox, QComboBox {{
+QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTextEdit {{
     background: {p.bg};
     border: 1px solid {p.line};
     border-radius: 8px;
@@ -314,7 +314,8 @@ QLineEdit, QSpinBox, QComboBox {{
     color: {p.text};
     selection-background-color: {p.accent_dark};
 }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {p.accent_dark}; }}
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus,
+QPlainTextEdit:focus, QTextEdit:focus {{ border-color: {p.accent_dark}; }}
 
 QSpinBox {{ padding-right: {SPIN_BTN_W + 3}px; }}
 QSpinBox::up-button {{

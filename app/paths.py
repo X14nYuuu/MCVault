@@ -7,7 +7,7 @@ import sys
 
 APP_NAME = "方块云匣"
 APP_SUB = "MC 存档管家"
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 
 _GAME_HINTS = [
     ("网易版 PC", r"%APPDATA%\MinecraftPC_Netease_PB\minecraftWorlds"),

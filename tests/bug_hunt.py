@@ -1231,6 +1231,45 @@ def t_javaw_merges_into_old_config():
     return "javaw.exe 补进老名单，用户自留项原样保留"
 
 
+# ---------------------------------------------------------------- 问题反馈
+def t_feedback_privacy():
+    """反馈必须先把隐私处理干净、先给用户看，而且拼链接不能联网。
+
+    重点三件事：路径里的用户名要换成 <用户>；关掉诊断时正文里不能混进诊断；
+    拼出来的 URL 要能被解析回原文（中文不能变成乱码）。
+    """
+    from urllib.parse import parse_qs, urlsplit
+
+    from app import feedback as fb
+
+    B = chr(92)
+    raw = ("存档在 C:" + B + "Users" + B + "小明" + B + "saves，"
+           "另一个在 D:" + B + "Users" + B + "Alex" + B + "x")
+    out = fb.redact(raw)
+    assert "小明" not in out and "Alex" not in out, out
+    assert "<用户>" in out, out
+
+    diag = fb.collect({"repo": "", "save_roots": [], "process_names": ["javaw.exe"]}, None, "")
+    assert "程序版本" in diag and "系统：" in diag
+    body = fb.build_body("恢复没反应", diag)
+    assert "恢复没反应" in body and "<details>" in body
+
+    url = fb.issue_url("[反馈] 恢复没反应", body)
+    assert url.startswith(fb.GITHUB_NEW_ISSUE + "?title="), url[:80]
+    q = parse_qs(urlsplit(url).query)
+    assert q["title"][0] == "[反馈] 恢复没反应"
+    assert "恢复没反应" in q["body"][0]
+    assert "<details>" not in fb.build_body("只有描述", ""), "没勾诊断却混进了诊断"
+
+    dest = os.path.join(fresh("fbbundle"), "反馈.zip")
+    fb.write_bundle(dest, "我的描述", diag, "")
+    with zipfile.ZipFile(dest) as z:
+        names = set(z.namelist())
+        assert {"反馈.txt", "诊断信息.txt", "怎么用.txt"} <= names, names
+        assert "我的描述" in z.read("反馈.txt").decode("utf-8")
+    return "用户名已脱敏，链接可还原，诊断包内容完整"
+
+
 # ---------------------------------------------------------------- 主流程
 print("=" * 60)
 for title, fn in [
@@ -1270,6 +1309,7 @@ for title, fn in [
     ("Java 存档包导入不改成 UUID 目录", t_java_zip_import),
     ("按天保底，历史不再只有 80 分钟", t_keep_days_floor),
     ("javaw.exe 补进老配置的进程名单", t_javaw_merges_into_old_config),
+    ("反馈内容先脱敏、可复核、不联网", t_feedback_privacy),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
     ("没跟着收起的弹层会被按住", t_popup_guard_desync),

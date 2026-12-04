@@ -12,7 +12,8 @@
   "auto_interval_min": 15,
   "backup_on_exit": true,
   "only_if_changed": true,
-  "keep_auto": 5,
+  "keep_auto": 24,
+  "keep_days": 14,
 
   "cleanup_enabled": true,
   "cleanup_interval_h": 24,
@@ -22,6 +23,10 @@
     "Minecraft.Windows.exe",
     "Minecraft.Client.exe",
     "Minecraft.exe",
-    "MinecraftLauncher.exe"
-  ]
+    "MinecraftLauncher.exe",
+    "javaw.exe"
+  ],
+
+  "_反馈地址说明": "留空 = GitHub 反馈页；换成腾讯问卷/收集表的链接也能用（复制内容后粘贴过去）",
+  "feedback_url": ""
 }

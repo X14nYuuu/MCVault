@@ -10,14 +10,14 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMenu, QMessageBox,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSystemTrayIcon,
     QVBoxLayout, QWidget,
 )
 
 from . import assets
 from . import config as cfgmod
-from . import drives, icon_art, paths, popup_guard, proc, store
+from . import drives, feedback, icon_art, paths, popup_guard, proc, store
 from .theme import P, build_qss, current_theme, set_theme, SPIN_H
 from .workers import (BackupWorker, CheckWorker, CleanupWorker, ExportWorker,
                       ImportWorker, RestoreWorker)
@@ -1539,6 +1539,197 @@ class ExportDialog(QDialog):
         self.accept()
 
 
+# ------------------------------------------------------------------ 问题反馈
+class FeedbackDialog(QDialog):
+    """把问题写给作者看。
+
+    没有后端、也不自动上传：它只负责把「你写的 + 程序版本/日志」整理好，
+    再由你决定是打开网页提交、复制走，还是存成 zip 发出去。
+    """
+
+    def __init__(self, cfg: dict, worlds=None, log_path: str = "", parent=None,
+                 prefill: str = ""):
+        super().__init__(parent)
+        self.cfg = cfg
+        self.worlds = list(worlds or [])
+        self.log_path = log_path or feedback.find_error_log()
+        self._diag = feedback.collect(cfg, self.worlds, self.log_path)
+        self.setWindowTitle("反馈问题 · 方块云匣")
+        self.setMinimumWidth(640)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 16)
+        lay.setSpacing(10)
+
+        title = QLabel("遇到了什么问题？")
+        title.setObjectName("WorldName")
+        lay.addWidget(title)
+        sub = QLabel("写得具体一点更好定位：你做了什么 → 以为会怎样 → 实际怎样。\n"
+                     "例如「点了恢复，进度条停在 0% 两分钟，最后报『存档正被占用』」。")
+        sub.setObjectName("Faint")
+        sub.setWordWrap(True)
+        lay.addWidget(sub)
+
+        self.ed_text = QPlainTextEdit()
+        self.ed_text.setPlaceholderText("在这里描述……（Ctrl+Enter 直接打开提交页）")
+        self.ed_text.setMinimumHeight(130)
+        if prefill:
+            # 崩溃时自动带上 traceback：用户不用抄，也抄不全
+            self.ed_text.setPlainText(prefill[:3000])
+        lay.addWidget(self.ed_text, 1)
+
+        row = QHBoxLayout()
+        self.cb_diag = QCheckBox("附带诊断信息（版本、系统、设置、错误日志）")
+        self.cb_diag.setChecked(True)
+        self.cb_diag.toggled.connect(self._sync_diag)
+        row.addWidget(self.cb_diag)
+        row.addStretch(1)
+        self.btn_preview = QPushButton("看看要发什么")
+        self.btn_preview.setObjectName("Tiny")
+        self.btn_preview.setCheckable(True)
+        self.btn_preview.toggled.connect(self._toggle_preview)
+        row.addWidget(self.btn_preview)
+        lay.addLayout(row)
+
+        self.ed_diag = QPlainTextEdit()
+        self.ed_diag.setReadOnly(True)
+        self.ed_diag.setMinimumHeight(120)
+        self.ed_diag.setMaximumHeight(180)
+        self.ed_diag.setVisible(False)
+        lay.addWidget(self.ed_diag)
+        self._sync_diag()
+
+        privacy = QLabel("诊断信息里没有存档内容；路径中的用户名会替换成 <用户>。"
+                         "程序不上传任何东西 —— 你点「打开网页提交」后，还要在浏览器里点一下提交，才会真正发出去。")
+        privacy.setObjectName("Faint")
+        privacy.setWordWrap(True)
+        lay.addWidget(privacy)
+
+        btns = QHBoxLayout()
+        self.btn_web = QPushButton("打开网页提交")
+        self.btn_web.setObjectName("Primary")
+        self.btn_web.setToolTip("打开预填好的 GitHub 反馈页；没有 GitHub 账号就用「复制反馈内容」发给作者")
+        self.btn_web.clicked.connect(self._open_web)
+        btns.addWidget(self.btn_web)
+        self.btn_copy = QPushButton("复制反馈内容")
+        self.btn_copy.setToolTip("把描述和诊断信息一起复制走，粘到 QQ / 问卷 / 邮件里")
+        self.btn_copy.clicked.connect(self._copy_all)
+        btns.addWidget(self.btn_copy)
+        self.btn_bundle = QPushButton("保存诊断包…")
+        self.btn_bundle.setToolTip("存成 zip（含描述、诊断信息和 error.log），方便当附件发")
+        self.btn_bundle.clicked.connect(self._save_bundle)
+        btns.addWidget(self.btn_bundle)
+        btns.addStretch(1)
+        b_close = QPushButton("关闭")
+        b_close.clicked.connect(self.reject)
+        btns.addWidget(b_close)
+        lay.addLayout(btns)
+
+        self.finished.connect(lambda _r: hide_combo_popups(self))
+
+    # ---- 内容
+    def _sync_diag(self):
+        self.ed_diag.setPlainText(self._diag if self.cb_diag.isChecked() else "（已关闭附带诊断信息）")
+
+    def _toggle_preview(self, on: bool):
+        self.ed_diag.setVisible(bool(on))
+        if on:
+            self._sync_diag()
+
+    def _body(self) -> str:
+        diag = self._diag if self.cb_diag.isChecked() else ""
+        return feedback.build_body(self.ed_text.toPlainText(), diag)
+
+    def _title(self) -> str:
+        return feedback.default_title(self.ed_text.toPlainText())
+
+    def _require_text(self) -> bool:
+        if self.ed_text.toPlainText().strip():
+            return True
+        QMessageBox.information(self, "还差一句", "先用一句话说说你遇到的情况，再发出去。")
+        self.ed_text.setFocus()
+        return False
+
+    # ---- 三个出口
+    def _open_web(self):
+        if not self._require_text():
+            return
+        title, body = self._title(), self._body()
+        base = str(self.cfg.get("feedback_url") or "")
+        # URL 太长有些浏览器会拒；这种情况把完整正文放剪贴板，网页只留一句提示
+        long_body = len(body) > feedback.MAX_URL_BODY
+        if long_body:
+            QApplication.clipboard().setText(f"{title}\n\n{body}")
+            body = "（反馈内容较长，已复制到剪贴板，请在下方按 Ctrl+V 粘贴）\n"
+        url = feedback.issue_url(title, body, base)
+        opened = False
+        try:
+            import webbrowser
+            opened = bool(webbrowser.open(url))
+        except Exception:                                # noqa: BLE001
+            opened = False
+        if not opened:
+            QApplication.clipboard().setText(f"{title}\n\n{self._body()}")
+            QMessageBox.information(
+                self, "浏览器没打开",
+                "内容已经复制到剪贴板。\n\n"
+                f"手动打开这个地址，把内容粘进去发给作者：\n{base or feedback.GITHUB_NEW_ISSUE}",
+            )
+            return
+        extra = "完整内容已复制，页面打开后按 Ctrl+V 粘贴。" if long_body else ""
+        QMessageBox.information(
+            self, "已在浏览器打开",
+            "在打开的页面里确认内容，点「Submit new issue」才会真正发到我这里。\n" + extra,
+        )
+
+    def _copy_all(self):
+        if not self._require_text():
+            return
+        QApplication.clipboard().setText(f"{self._title()}\n\n{self._body()}")
+        self.btn_copy.setText("已复制 ✓")
+        QTimer.singleShot(1800, lambda: self.btn_copy.setText("复制反馈内容"))
+
+    def _save_bundle(self):
+        if not self._require_text():
+            return
+        default = os.path.join(feedback.desktop_dir(), feedback.bundle_name())
+        path, _f = QFileDialog.getSaveFileName(self, "保存反馈包", default, "Zip 压缩包 (*.zip)")
+        if not path:
+            return
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+        try:
+            feedback.write_bundle(path, self.ed_text.toPlainText(),
+                                  self._diag if self.cb_diag.isChecked() else "（未附带诊断信息）",
+                                  self.log_path)
+        except OSError as exc:
+            QMessageBox.warning(self, "保存失败", f"{exc}\n\n换个位置（比如桌面）再试。")
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("已保存")
+        box.setText("反馈包已经存好，可以直接发给作者。")
+        box.setInformativeText(path)
+        b_open = box.addButton("打开所在文件夹", QMessageBox.ActionRole)
+        box.addButton("好", QMessageBox.AcceptRole)
+        box.exec()
+        if box.clickedButton() is b_open:
+            self._reveal(path)
+
+    def _reveal(self, path: str):
+        try:
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        except OSError:
+            pass
+
+    def keyPressEvent(self, event):
+        if (event.key() in (Qt.Key_Return, Qt.Key_Enter)
+                and event.modifiers() & Qt.ControlModifier):
+            self._open_web()
+            return
+        super().keyPressEvent(event)
+
+
 # ------------------------------------------------------------------ 设置
 class SettingsDialog(QDialog):
     def __init__(self, cfg: dict, parent=None):
@@ -1737,6 +1928,16 @@ class SettingsDialog(QDialog):
         tip.setWordWrap(True)
         lay.addWidget(tip)
 
+        section("反馈")
+        fr = QHBoxLayout()
+        self.btn_feedback = QPushButton("反馈问题…")
+        self.btn_feedback.setToolTip("把遇到的问题和诊断信息整理好，由你决定发不发")
+        self.btn_feedback.clicked.connect(self._open_feedback)
+        fr.addWidget(self.btn_feedback)
+        fr.addWidget(QLabel("程序不会自动上传；内容先给你过目，再自己发。"))
+        fr.addStretch(1)
+        lay.addLayout(fr)
+
         # 版本信息：判断"看到的是不是旧窗口"用
         try:
             build = datetime.fromtimestamp(os.path.getmtime(__file__)).strftime("%Y-%m-%d %H:%M")
@@ -1811,6 +2012,12 @@ class SettingsDialog(QDialog):
             self._auto_names = sorted({" ".join(w.name.split()) for w in hit if w.name})
             self._auto_repicked = True
             self.lb_auto_n.setText(f"已选 {len(hit)} 个")
+
+    def _open_feedback(self):
+        """从设置里报问题：用当前这份配置（不是面板里没保存的改法）做诊断。"""
+        parent = self.parent()
+        worlds = getattr(parent, "all_worlds", None) or []
+        FeedbackDialog(self.cfg, worlds, parent=self).exec()
 
     def _cleanup_now_clicked(self):
         """「现在清理一次」：先把设置存下来（份数可能改了），关掉面板后立刻执行。"""
@@ -2396,6 +2603,10 @@ class MainWindow(QMainWindow):
         m.addAction(a1)
         m.addAction(a2)
         m.addAction(a3)
+        m.addSeparator()
+        a5 = QAction("反馈问题…", m)
+        a5.triggered.connect(self._open_feedback)
+        m.addAction(a5)
         m.addSeparator()
         a4 = QAction("退出", m)
         a4.triggered.connect(self._quit_app)
@@ -3958,6 +4169,10 @@ class MainWindow(QMainWindow):
             )
             return
         os.startfile(self.cfg["repo"])  # noqa: S606
+
+    def _open_feedback(self):
+        """报问题。带上当前扫到的世界和最新日志，用户自己决定发不发。"""
+        FeedbackDialog(self.cfg, self.all_worlds, parent=self).exec()
 
     def _delete_current_world(self):
         """存档库：把选中的这个世界从存档目录删掉（先移进仓库回收站）。

@@ -30,6 +30,7 @@ DEFAULTS = {
     "window": {"w": 1180, "h": 740},
     "last_backup_at": "",
     "theme": "dark",             # 界面配色：dark / light
+    "feedback_url": "",          # 空 = GitHub 反馈页；可换成问卷/收集表地址
 }
 
 
@@ -112,6 +113,10 @@ def load() -> dict:
         cfg["repo"] = paths.default_repo_dir()
     if cfg.get("theme") not in ("dark", "light"):
         cfg["theme"] = "dark"     # 老配置没有这一项 / 手改坏了，一律回深色
+    if not isinstance(cfg.get("feedback_url"), str):
+        cfg["feedback_url"] = ""
+    else:
+        cfg["feedback_url"] = cfg["feedback_url"].strip()
     return cfg
 
 

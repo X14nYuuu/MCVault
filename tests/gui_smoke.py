@@ -606,6 +606,34 @@ def t_popup_guard_ui():
     return "清理器只清脱管的弹层，活菜单不受影响"
 
 
+def t_feedback_ui():
+    """反馈窗口：能构建、诊断可开关、复制出来的内容完整。"""
+    from app.main_window import FeedbackDialog, SettingsDialog
+
+    dlg = FeedbackDialog(win.cfg, win.all_worlds, parent=win)
+    assert dlg.cb_diag.isChecked(), "诊断信息默认应该勾上"
+    assert "程序版本" in dlg.ed_diag.toPlainText()
+    dlg.ed_text.setPlainText("恢复之后游戏里没变化")
+    assert "恢复之后游戏里没变化" in dlg._body()
+    assert "诊断信息" in dlg._body()
+
+    dlg.cb_diag.setChecked(False)
+    assert "诊断信息" not in dlg._body(), "关了诊断还在正文里"
+    dlg.btn_preview.setChecked(True)
+    assert "已关闭附带诊断信息" in dlg.ed_diag.toPlainText()
+
+    dlg.cb_diag.setChecked(True)
+    dlg._copy_all()
+    clip = APP.clipboard().text()
+    assert "恢复之后游戏里没变化" in clip and "程序版本" in clip
+
+    sd = SettingsDialog(win.cfg, parent=win)
+    assert sd.btn_feedback.text() == "反馈问题…", "设置里没有反馈入口"
+    dlg.close()
+    sd.close()
+    return "反馈窗口可构建，诊断可开关，复制内容完整"
+
+
 def t_render():
     win.grab().save(os.path.join(BASE, "shot_save.png"))
     win._switch_view("lib")
@@ -631,6 +659,7 @@ step("清空回收站（界面调用链）", t_purge_ui)
 step("定时清理（界面调用链）", t_cleanup_ui)
 step("自动备份按世界名兜底（界面链路）", t_auto_name_ui)
 step("孤儿弹层清理", t_popup_guard_ui)
+step("反馈窗口与设置入口", t_feedback_ui)
 step("离屏渲染", t_render)
 
 ok = sum(1 for r in RESULTS if r[0])
