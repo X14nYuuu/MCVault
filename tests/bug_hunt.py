@@ -1264,12 +1264,21 @@ def t_feedback_privacy():
     assert "<details>" not in fb.build_body("只有描述", ""), "没勾诊断却混进了诊断"
 
     dest = os.path.join(fresh("fbbundle"), "反馈.zip")
-    fb.write_bundle(dest, "我的描述", diag, "")
+    fb.write_bundle(dest, "我的描述", diag, "", contact="邮箱 test@example.com")
     with zipfile.ZipFile(dest) as z:
         names = set(z.namelist())
         assert {"反馈.txt", "诊断信息.txt", "怎么用.txt"} <= names, names
         assert "我的描述" in z.read("反馈.txt").decode("utf-8")
-    return "用户名已脱敏，链接可还原，诊断包内容完整"
+        assert "test@example.com" in z.read("怎么用.txt").decode("utf-8")
+
+    # 联系方式：只显示配了的；复制到剪贴板的那份末尾也要带上
+    assert fb.contact_line({}) == ""
+    assert fb.contact_line({"feedback_email": "a@b.c"}) == "邮箱 a@b.c"
+    assert fb.contact_line({"feedback_qq_group": "123", "feedback_email": "a@b.c"}) == \
+        "QQ 群 123 · 邮箱 a@b.c"
+    footer = fb.contact_footer({"feedback_email": "a@b.c"})
+    assert "a@b.c" in footer and "方块云匣" in footer
+    return "用户名已脱敏，链接可还原，诊断包带联系方式"
 
 
 # ---------------------------------------------------------------- 主流程

@@ -185,6 +185,27 @@ def _app_version() -> str:
 _APP_VERSION = _app_version()
 
 
+# ---------------------------------------------------------------- 联系方式
+def contact_line(cfg: dict) -> str:
+    """「QQ 群 123 · 邮箱 a@b.c」——没配的就跳过，都空返回空串。"""
+    parts: list[str] = []
+    group = str(cfg.get("feedback_qq_group") or "").strip()
+    email = str(cfg.get("feedback_email") or "").strip()
+    if group:
+        parts.append(f"QQ 群 {group}")
+    if email:
+        parts.append(f"邮箱 {email}")
+    return " · ".join(parts)
+
+
+def contact_footer(cfg: dict) -> str:
+    """复制走的那份内容末尾带上联系方式，别人转给作者也知道发哪。"""
+    line = contact_line(cfg)
+    if not line:
+        return ""
+    return f"\n\n—— 方块云匣 v{_APP_VERSION} 反馈（也可以发到 {line}）"
+
+
 # ---------------------------------------------------------------- 拼反馈正文
 def default_title(user_text: str) -> str:
     first = ""
@@ -226,7 +247,8 @@ def bundle_name(when: datetime | None = None) -> str:
     return f"方块云匣反馈_{stamp}.zip"
 
 
-def write_bundle(path: str, user_text: str, diag: str, log_path: str = "") -> str:
+def write_bundle(path: str, user_text: str, diag: str, log_path: str = "",
+                 contact: str = "") -> str:
     """把反馈写成一个 zip：反馈.txt / 诊断信息.txt / error.log（有就带）。
 
     用 zip 而不是文件夹：QQ、邮件、issue 附件都能直接拖，不会漏文件。
@@ -240,6 +262,10 @@ def write_bundle(path: str, user_text: str, diag: str, log_path: str = "") -> st
         "【诊断信息】\n"
         f"{diag.strip()}\n"
     )
+    how = ("把这个 zip 发给作者"
+           + (f"：{contact}" if contact else "")
+           + "，或在 GitHub issue 里当附件拖进去。\n"
+           "里面只有你写的文字、程序版本/系统信息和错误日志，没有存档内容。\n")
     tmp = path + ".part"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("反馈.txt", readme)
@@ -249,9 +275,7 @@ def write_bundle(path: str, user_text: str, diag: str, log_path: str = "") -> st
                 z.write(log_path, "error.log")
             except OSError:
                 pass
-        z.writestr("怎么用.txt",
-                   "把这个 zip 发给作者，或在 GitHub issue 里当附件拖进去。\n"
-                   "里面只有你写的文字、程序版本/系统信息和错误日志，没有存档内容。\n")
+        z.writestr("怎么用.txt", how)
     os.replace(tmp, path)
     return path
 

@@ -1605,6 +1605,13 @@ class FeedbackDialog(QDialog):
         privacy.setWordWrap(True)
         lay.addWidget(privacy)
 
+        self._contact = feedback.contact_line(self.cfg)
+        if self._contact:
+            lb_contact = QLabel(f"也可以直接发给作者：{self._contact}")
+            lb_contact.setWordWrap(True)
+            lb_contact.setStyleSheet(f"color:{P.accent}; font-size:12px; font-weight:600;")
+            lay.addWidget(lb_contact)
+
         btns = QHBoxLayout()
         self.btn_web = QPushButton("打开网页提交")
         self.btn_web.setObjectName("Primary")
@@ -1612,7 +1619,8 @@ class FeedbackDialog(QDialog):
         self.btn_web.clicked.connect(self._open_web)
         btns.addWidget(self.btn_web)
         self.btn_copy = QPushButton("复制反馈内容")
-        self.btn_copy.setToolTip("把描述和诊断信息一起复制走，粘到 QQ / 问卷 / 邮件里")
+        self.btn_copy.setToolTip("把描述和诊断信息一起复制走，粘到 QQ / 邮箱 / 问卷里"
+                                 + (f"（可以先发到 {self._contact}）" if self._contact else ""))
         self.btn_copy.clicked.connect(self._copy_all)
         btns.addWidget(self.btn_copy)
         self.btn_bundle = QPushButton("保存诊断包…")
@@ -1685,7 +1693,8 @@ class FeedbackDialog(QDialog):
     def _copy_all(self):
         if not self._require_text():
             return
-        QApplication.clipboard().setText(f"{self._title()}\n\n{self._body()}")
+        text = f"{self._title()}\n\n{self._body()}{feedback.contact_footer(self.cfg)}"
+        QApplication.clipboard().setText(text)
         self.btn_copy.setText("已复制 ✓")
         QTimer.singleShot(1800, lambda: self.btn_copy.setText("复制反馈内容"))
 
@@ -1701,7 +1710,7 @@ class FeedbackDialog(QDialog):
         try:
             feedback.write_bundle(path, self.ed_text.toPlainText(),
                                   self._diag if self.cb_diag.isChecked() else "（未附带诊断信息）",
-                                  self.log_path)
+                                  self.log_path, contact=self._contact)
         except OSError as exc:
             QMessageBox.warning(self, "保存失败", f"{exc}\n\n换个位置（比如桌面）再试。")
             return

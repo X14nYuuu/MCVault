@@ -28,5 +28,7 @@
   ],
 
   "_反馈地址说明": "留空 = GitHub 反馈页；换成腾讯问卷/收集表的链接也能用（复制内容后粘贴过去）",
-  "feedback_url": ""
+  "feedback_url": "",
+  "feedback_email": "3541264318@qq.com",
+  "feedback_qq_group": ""
 }
