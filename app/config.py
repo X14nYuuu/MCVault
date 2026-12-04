@@ -32,7 +32,7 @@ DEFAULTS = {
     "theme": "dark",             # 界面配色：dark / light
     "feedback_url": "",          # 空 = GitHub 反馈页；可换成问卷/收集表地址
     "feedback_email": "3541264318@qq.com",   # 反馈窗口里显示的联系邮箱
-    "feedback_qq_group": "",     # 填了群号就会显示「QQ 群 xxx」
+    "feedback_qq_group": "657877170",        # 反馈 QQ 群号
 }
 
 

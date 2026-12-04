@@ -627,6 +627,7 @@ def t_feedback_ui():
     clip = APP.clipboard().text()
     assert "恢复之后游戏里没变化" in clip and "程序版本" in clip
     assert "3541264318@qq.com" in clip, "复制走的内容里没带联系邮箱"
+    assert "657877170" in clip, "复制走的内容里没带 QQ 群号"
 
     sd = SettingsDialog(win.cfg, parent=win)
     assert sd.btn_feedback.text() == "反馈问题…", "设置里没有反馈入口"

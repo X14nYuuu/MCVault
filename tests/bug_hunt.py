@@ -1271,14 +1271,14 @@ def t_feedback_privacy():
         assert "我的描述" in z.read("反馈.txt").decode("utf-8")
         assert "test@example.com" in z.read("怎么用.txt").decode("utf-8")
 
-    # 联系方式：只显示配了的；复制到剪贴板的那份末尾也要带上
-    assert fb.contact_line({}) == ""
-    assert fb.contact_line({"feedback_email": "a@b.c"}) == "邮箱 a@b.c"
-    assert fb.contact_line({"feedback_qq_group": "123", "feedback_email": "a@b.c"}) == \
-        "QQ 群 123 · 邮箱 a@b.c"
-    footer = fb.contact_footer({"feedback_email": "a@b.c"})
-    assert "a@b.c" in footer and "方块云匣" in footer
-    return "用户名已脱敏，链接可还原，诊断包带联系方式"
+    # 联系方式：配置留空也要回落到默认的群号/邮箱（老配置没有这两项）
+    line = fb.contact_line({})
+    assert "QQ 群 657877170" in line and "3541264318@qq.com" in line, line
+    assert fb.contact_line({"feedback_email": "a@b.c"}) == "QQ 群 657877170 · 邮箱 a@b.c"
+    assert fb.contact_line({"feedback_qq_group": "123"}) == "QQ 群 123 · 邮箱 3541264318@qq.com"
+    footer = fb.contact_footer({})
+    assert "657877170" in footer and "方块云匣" in footer
+    return "用户名已脱敏，链接可还原，诊断包带群号与邮箱"
 
 
 # ---------------------------------------------------------------- 主流程

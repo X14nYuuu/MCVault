@@ -21,6 +21,11 @@ from datetime import datetime
 
 GITHUB_NEW_ISSUE = "https://github.com/X14nYuuu/MCVault/issues/new"
 
+# 作者的联系方式。配置里留空就用这里的默认值 —— 这是"程序发出去找谁"的固定信息，
+# 不该因为老配置没这个键就消失（v1.0.5 之前生成的 config.json 就没有这一项）。
+DEFAULT_QQ_GROUP = "657877170"
+DEFAULT_EMAIL = "3541264318@qq.com"
+
 # issue 的 URL 不能无限长（浏览器/服务器大约 8KB 封顶），正文按这个上限截
 MAX_BODY = 5500
 # 超过这个长度就不再塞进 URL（中文转义后体积 ×9），改成"复制走 + 网页里粘贴"
@@ -187,10 +192,10 @@ _APP_VERSION = _app_version()
 
 # ---------------------------------------------------------------- 联系方式
 def contact_line(cfg: dict) -> str:
-    """「QQ 群 123 · 邮箱 a@b.c」——没配的就跳过，都空返回空串。"""
+    """「QQ 群 657877170 · 邮箱 a@b.c」——配置里留空就用默认联系方式。"""
+    group = str(cfg.get("feedback_qq_group") or "").strip() or DEFAULT_QQ_GROUP
+    email = str(cfg.get("feedback_email") or "").strip() or DEFAULT_EMAIL
     parts: list[str] = []
-    group = str(cfg.get("feedback_qq_group") or "").strip()
-    email = str(cfg.get("feedback_email") or "").strip()
     if group:
         parts.append(f"QQ 群 {group}")
     if email:

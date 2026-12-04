@@ -26,7 +26,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP_NAME = "方块云匣"
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 DIST = os.path.join(ROOT, "dist")
 BUILD = os.path.join(ROOT, "build")
 OUT_ZIP = os.path.join(ROOT, f"MCVault-v{VERSION}-win64.zip")
