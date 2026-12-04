@@ -32,7 +32,6 @@ DEFAULT_FORM_URL = "https://wj.qq.com/s2/28948356/kdk0/"
 MAX_BODY = 5500
 # 超过这个长度就不再塞进 URL（中文转义后体积 ×9），改成"复制走 + 网页里粘贴"
 MAX_URL_BODY = 2200
-MAX_LOG_LINES = 40
 
 
 # ---------------------------------------------------------------- 隐私
@@ -62,15 +61,6 @@ def _win_version() -> str:
         return platform.platform(terse=True)
     except Exception:                                    # noqa: BLE001
         return platform.system() or "Windows"
-
-
-def _qt_version() -> str:
-    try:
-        from PySide6 import __version__ as pyside_ver
-        from PySide6.QtCore import qVersion
-        return f"PySide6 {pyside_ver} / Qt {qVersion()}"
-    except Exception:                                    # noqa: BLE001
-        return ""
 
 
 def _world_summary(worlds) -> str:
@@ -110,38 +100,52 @@ def _snapshot_count(repo: str) -> int:
     return n
 
 
-def _log_tail(path: str, lines: int = MAX_LOG_LINES) -> str:
+_ERROR_BLOCK = re.compile(r"(?m)^=+ .*? =+$")
+_ERROR_KEYS = ("Traceback (most recent call last)", "Error", "Exception", "错误", "失败")
+
+
+def _error_excerpt(path: str, max_blocks: int = 2, max_lines: int = 24) -> str:
+    """只捞真正的异常段，不要把整本日志倒出来。
+
+    error.log 早期被当成操作日志用过（「删除世界」之类），整段贴给作者就是流水账；
+    现在只认 main.py 写的 `===== 时间 =====` 块，且块里得有报错关键字。
+    实在没有异常就返回空串，由调用方写「无」。
+    """
     if not path or not os.path.isfile(path):
         return ""
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
-            data = f.readlines()
+            data = f.read()
     except OSError:
         return ""
-    tail = "".join(data[-lines:]).strip()
-    if not tail:
+    if not data.strip():
         return ""
-    if len(tail) > 4000:
-        tail = tail[-4000:]
-    return tail
+    chunks = _ERROR_BLOCK.split(data)[1:]          # 第 0 段是文件头/操作日志
+    picked = [c.strip("\n") for c in chunks
+              if c.strip("\n") and any(k in c for k in _ERROR_KEYS)]
+    if not picked:
+        return ""
+    lines = "\n\n".join(picked[-max_blocks:]).splitlines()
+    return "\n".join(lines[-max_lines:]).strip()
 
 
 def collect(cfg: dict, worlds=None, log_path: str = "") -> str:
-    """整理成一段人能看懂、也方便贴进 issue 的诊断文本。"""
+    """整理成一段人能看懂、也方便贴进表单的诊断文本。
+
+    原则：只留排障真正用得上的，每多一行都是在让别人多读一行。
+    """
     lines = [
         f"程序版本：{_APP_VERSION}（{'打包版' if _frozen() else '源码运行'}）",
         f"系统：{_win_version()}",
     ]
-    qt = _qt_version()
-    if qt:
-        lines.append(qt)
-    lines.append(f"时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
     roots = [r for r in (cfg.get("save_roots") or []) if r]
-    if roots:
-        lines.append(f"存档目录：{len(roots)} 个")
     summary = _world_summary(worlds)
-    if summary:
+    if roots and summary:
+        lines.append(f"存档目录：{len(roots)} 个 · {summary}")
+    elif roots:
+        lines.append(f"存档目录：{len(roots)} 个")
+    elif summary:
         lines.append(f"扫到的世界：{summary}")
 
     repo = cfg.get("repo") or ""
@@ -150,28 +154,28 @@ def collect(cfg: dict, worlds=None, log_path: str = "") -> str:
         state = "读不了，盘可能没插" if count < 0 else f"{count} 份快照"
         lines.append(f"备份仓库：{repo} · {state}")
 
-    lines.append(
-        "自动备份："
-        + ("开" if cfg.get("auto_enabled") else "关")
-        + f" · 每 {cfg.get('auto_interval_min', '?')} 分钟"
-        + f" · 留 {cfg.get('keep_auto', '?')} 份"
-        + f" + {cfg.get('keep_days', 0)} 天内每天 1 份"
-        + "；退出后备份：" + ("开" if cfg.get("backup_on_exit") else "关")
-    )
-    lines.append(f"主题：{cfg.get('theme', 'dark')} · 清理："
-                 + ("开" if cfg.get("cleanup_enabled", True) else "关")
-                 + f" · 压缩级别 {cfg.get('compress_level', 1)}")
-    names = cfg.get("process_names") or []
-    if names:
-        lines.append("进程名单：" + ", ".join(names))
+    auto = "开" if cfg.get("auto_enabled") else "关"
+    auto += (f"（每 {cfg.get('auto_interval_min', '?')} 分钟 / 留 "
+             f"{cfg.get('keep_auto', '?')} 份 + {cfg.get('keep_days', 0)} 天）")
+    lines.append(f"自动备份：{auto} · 退出后备份："
+                 + ("开" if cfg.get("backup_on_exit") else "关"))
 
-    tail = _log_tail(log_path)
-    lines.append("")
-    if tail:
-        lines.append(f"最近错误日志（最后 {MAX_LOG_LINES} 行）：")
-        lines.append(tail)
+    # 进程名单只在用户改过的时候才提 —— 默认名单带上去纯占地方
+    names = [str(n).strip() for n in (cfg.get("process_names") or []) if str(n).strip()]
+    try:
+        from .proc import DEFAULT_PROCESS_NAMES as _default_procs
+    except Exception:                                    # noqa: BLE001
+        _default_procs = []
+    if names and [n.lower() for n in names] != [n.lower() for n in _default_procs]:
+        lines.append("自定义进程名单：" + ", ".join(names))
+
+    err = _error_excerpt(log_path)
+    if err:
+        lines.append("")
+        lines.append("最近报错：")
+        lines.append(err)
     else:
-        lines.append("最近错误日志：没有（error.log 不存在或为空）")
+        lines.append("最近报错：无")
 
     return redact("\n".join(lines))
 
@@ -203,14 +207,6 @@ def contact_line(cfg: dict) -> str:
     if email:
         parts.append(f"邮箱 {email}")
     return " · ".join(parts)
-
-
-def contact_footer(cfg: dict) -> str:
-    """复制走的那份内容末尾带上联系方式，别人转给作者也知道发哪。"""
-    line = contact_line(cfg)
-    if not line:
-        return ""
-    return f"\n\n—— 方块云匣 v{_APP_VERSION} 反馈（也可以发到 {line}）"
 
 
 # ---------------------------------------------------------------- 拼反馈正文

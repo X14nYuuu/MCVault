@@ -1658,8 +1658,7 @@ class FeedbackDialog(QDialog):
 
     def _plain(self) -> str:
         diag = self._diag if self.cb_diag.isChecked() else ""
-        return (feedback.build_plain(self.ed_text.toPlainText(), diag)
-                + feedback.contact_footer(self.cfg))
+        return feedback.build_plain(self.ed_text.toPlainText(), diag)
 
     def _title(self) -> str:
         return feedback.default_title(self.ed_text.toPlainText())
@@ -2203,9 +2202,13 @@ class MainWindow(QMainWindow):
             pass
 
     def _log_popup(self, text: str):
-        """记一行日志（不弹窗，用户不需要知道这种细节）。"""
+        """记一行操作日志（不弹窗，用户不需要知道这种细节）。
+
+        单独写 activity.log：以前混进 error.log，结果反馈功能把「删除世界」这类
+        流水账当成报错一起贴出去，几十行全是噪音。
+        """
         try:
-            path = os.path.join(paths.app_dir(), "error.log")
+            path = os.path.join(paths.app_dir(), "activity.log")
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"\n[{datetime.now():%Y-%m-%d %H:%M:%S}] {text}\n")
         except OSError:

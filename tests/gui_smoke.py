@@ -626,8 +626,7 @@ def t_feedback_ui():
     dlg._copy_all()
     clip = APP.clipboard().text()
     assert "恢复之后游戏里没变化" in clip and "程序版本" in clip
-    assert "3541264318@qq.com" in clip, "复制走的内容里没带联系邮箱"
-    assert "657877170" in clip, "复制走的内容里没带 QQ 群号"
+    assert "【诊断信息】" in clip, "复制出去的不是给表单用的纯文本"
 
     sd = SettingsDialog(win.cfg, parent=win)
     assert sd.btn_feedback.text() == "反馈问题…", "设置里没有反馈入口"
@@ -636,7 +635,7 @@ def t_feedback_ui():
     assert dlg.btn_web.text() == "打开反馈表并复制", dlg.btn_web.text()
     p = dlg._plain()
     assert "【诊断信息】" in p and "<details>" not in p
-    assert "3541264318@qq.com" in p
+    assert "最近报错" in p, "诊断里没有报错结论"
 
     # 把地址指回 GitHub 时，回到 issue 流程
     gd = FeedbackDialog(dict(win.cfg, feedback_url="https://github.com/X14nYuuu/MCVault/issues/new"),

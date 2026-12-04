@@ -1286,9 +1286,40 @@ def t_feedback_privacy():
     assert "QQ 群 657877170" in line and "3541264318@qq.com" in line, line
     assert fb.contact_line({"feedback_email": "a@b.c"}) == "QQ 群 657877170 · 邮箱 a@b.c"
     assert fb.contact_line({"feedback_qq_group": "123"}) == "QQ 群 123 · 邮箱 3541264318@qq.com"
-    footer = fb.contact_footer({})
-    assert "657877170" in footer and "方块云匣" in footer
     return "用户名已脱敏，链接可还原，诊断包带群号与邮箱"
+
+
+def t_feedback_noise():
+    """诊断信息只带真报错，不能把「删除世界」这类操作流水账贴给作者。
+
+    起因：_log_popup 把操作记录写进 error.log，诊断又整段 tail 了 40 行，
+    用户看到的反馈后面跟着十几条「删除世界 …」，全是噪音。
+    """
+    from app import feedback as fb
+    base = fresh("fbnoise")
+    log = os.path.join(base, "error.log")
+    with open(log, "w", encoding="utf-8") as f:
+        f.write("\n[2026-11-28 17:54:28] 删除世界「万城纪元」 C:\\a -> C:\\trash\\b\n")
+        f.write("\n[2026-11-29 01:37:24] 删除世界「垃圾世界」 C:\\c -> C:\\trash\\d\n")
+        f.write("\n===== 2026-12-05 00:00:00 =====\n"
+                "Traceback (most recent call last):\n"
+                '  File "app/store.py", line 42, in boom\n'
+                "RuntimeError: 磁盘满了\n")
+    from app.proc import DEFAULT_PROCESS_NAMES
+    diag = fb.collect({"repo": "", "save_roots": [],
+                       "process_names": list(DEFAULT_PROCESS_NAMES)}, None, log)
+    assert "删除世界" not in diag, "操作流水账被当成报错贴出去了"
+    assert "RuntimeError: 磁盘满了" in diag, diag
+    assert "进程名单" not in diag, "默认进程名单不该占位置"
+    assert len(diag.splitlines()) <= 12, f"诊断太长：{len(diag.splitlines())} 行"
+
+    # 只有操作记录、没有异常时，结论应该是「最近报错：无」
+    log2 = os.path.join(base, "only_ops.log")
+    with open(log2, "w", encoding="utf-8") as f:
+        f.write("\n[2026-11-28 17:54:28] 删除世界「X」 C:\\a -> C:\\b\n")
+    d2 = fb.collect({"repo": "", "save_roots": []}, None, log2)
+    assert "最近报错：无" in d2 and "删除世界" not in d2, d2
+    return "只带异常段，操作日志不再混进反馈"
 
 
 # ---------------------------------------------------------------- 主流程
@@ -1331,6 +1362,7 @@ for title, fn in [
     ("按天保底，历史不再只有 80 分钟", t_keep_days_floor),
     ("javaw.exe 补进老配置的进程名单", t_javaw_merges_into_old_config),
     ("反馈内容先脱敏、可复核、不联网", t_feedback_privacy),
+    ("反馈诊断不夹带操作日志", t_feedback_noise),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
     ("没跟着收起的弹层会被按住", t_popup_guard_desync),
