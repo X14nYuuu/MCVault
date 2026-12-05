@@ -732,7 +732,22 @@ def t_update_done_scenarios():
         win._maybe_show_update_done()          # 直接返回，不该有模态
         assert APP.activeModalWidget() is None, "没有更新也弹了"
         assert not os.path.exists(state)
-        return "自动更新/手动覆盖安装都弹且只弹一次；版本没变不弹"
+
+        # 场景 4：首次带此功能运行（config 无历史），但安装器在覆盖安装前
+        # 留了旧版本号 —— 也能判定升级并弹窗，读后即弃
+        if os.path.exists(state):
+            os.remove(state)
+        win.cfg.pop("last_run_version", None)
+        os.environ["CUBEVAULT_PREV_VERSION"] = "1.0.0"
+        try:
+            run_with_closer(win._maybe_show_update_done, delay=1200)
+        finally:
+            updater.clear_prev_version()
+        m = captured["modal"]
+        assert isinstance(m, UpdateNotesDialog), "有安装器旧版本号却没弹"
+        assert win.cfg.get("last_run_version") == paths.APP_VERSION
+
+        return "自动更新/手动覆盖安装/安装器旧版本号都会弹且只弹一次；版本没变不弹"
     finally:
         os.environ.pop("CUBEVAULT_UPDATE_STATE", None)
 

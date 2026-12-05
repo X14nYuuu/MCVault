@@ -82,6 +82,25 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "给存�
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "立即启动 {#AppName}"; Flags: nowait postinstall skipifsilent
 
+[Code]
+// 覆盖安装开始前，注册表里的 DisplayVersion 还是旧版本号。
+// 把它写进 {app}\prev_version.txt，新版本首次启动好判断"这是一次升级"，
+// 让「已更新到 vX」弹窗对手动覆盖安装也生效。全新安装没有旧键，不写文件。
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Old: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    Old := '';
+    if not RegQueryStringValue(HKCU,
+        'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B7E4A2C9-3F51-4D8E-9A6C-1E2D5F7A8B04}_is1',
+        'DisplayVersion', Old) then
+      Old := '';
+    if Old <> '' then
+      SaveStringToFile(ExpandConstant('{app}\prev_version.txt'), Old, False);
+  end;
+end;
 [UninstallDelete]
 ; 运行时生成、不是安装进去的，卸载时一并清掉（备份在文档目录，不在这里，不会误删）
 Type: filesandordirs; Name: "{app}\_assets"

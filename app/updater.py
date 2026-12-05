@@ -240,6 +240,31 @@ def _unlink(path: str) -> None:
 
 
 # ---------------------------------------------------------------- 待安装状态
+def prev_installed_version() -> str:
+    """安装器在覆盖安装开始前写下的旧版本号（prev_version.txt）。
+
+    Inno 一开始复制新文件就会更新注册表里的 DisplayVersion，所以旧版本号
+    必须在安装前抢出来。读完即删，保证"已更新"弹窗只弹一次。
+    """
+    override = os.environ.get("CUBEVAULT_PREV_VERSION")
+    if override is not None:
+        return override
+    path = os.path.join(paths.app_dir(), "prev_version.txt")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def clear_prev_version() -> None:
+    override = os.environ.get("CUBEVAULT_PREV_VERSION")
+    if override is not None:
+        os.environ["CUBEVAULT_PREV_VERSION"] = ""
+        return
+    _unlink(os.path.join(paths.app_dir(), "prev_version.txt"))
+
+
 def _state_path() -> str:
     override = os.environ.get("CUBEVAULT_UPDATE_STATE")
     if override:

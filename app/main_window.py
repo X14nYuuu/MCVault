@@ -4369,11 +4369,16 @@ class MainWindow(QMainWindow):
 
         if target is None:
             last = str(self.cfg.get("last_run_version") or "")
+            if not last:
+                # 首次带此功能运行：config 里没有历史。安装版看安装器留下的
+                # 旧版本号（覆盖安装前抢出来的），能判断出"这是一次升级"
+                last = updater.prev_installed_version()
             if last and updater.is_newer(paths.APP_VERSION, last):
                 target = paths.APP_VERSION          # 手动装的新版，说明待拉取
                 page = updater.RELEASES_PAGE
 
         self._touch_last_run_version()
+        updater.clear_prev_version()                # 用完即弃，弹窗只弹一次
         if target is None:
             return
 
