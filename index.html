@@ -474,7 +474,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 56px;color:var(--dim);fon
         <a class="btn main" href="#download">免费下载</a>
         <a class="btn" href="https://github.com/X14nYuuu/MCVault" target="_blank" rel="noopener">查看源码</a>
       </div>
-      <p class="fine enter" style="animation-delay:.52s">Windows 10 / 11，MIT 开源，v1.0.2</p>
+      <p class="fine enter" style="animation-delay:.52s">Windows 10 / 11，MIT 开源，v1.0.14</p>
       <div class="stage enter" style="animation-delay:.66s">
         <div class="tilt" id="tilt">
           <button class="shot" type="button" aria-label="放大主界面截图"><img src="img/main.png" width="1180" height="740" alt="主界面：世界列表和快照时间线"></button>
@@ -673,7 +673,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 56px;color:var(--dim);fon
     <div class="wrap">
       <div class="head" data-reveal><h2>你的世界，在你手里。</h2></div>
       <div class="trio">
-        <div data-reveal><h3>不联网</h3><p>没有上传，断网照用。</p></div>
+        <div data-reveal><h3>不上传</h3><p>存档只留在本机，断网照用。</p></div>
         <div data-reveal data-delay="1"><h3>不注册</h3><p>打开即用，无需账号。</p></div>
         <div data-reveal data-delay="2"><h3>不锁定</h3><p>zip 加清单，随时解压。</p></div>
       </div>
@@ -686,8 +686,8 @@ footer{border-top:1px solid var(--line);padding:44px 0 56px;color:var(--dim);fon
         <h2>支持版本</h2>
         <p class="sub">启动时自动寻找存档目录，也可手动指定。</p>
       </div>
-      <ul class="pills" data-reveal data-delay="1"><li>网易版 PC</li><li>网易版 PE 目录</li><li>国际基岩版</li></ul>
-      <p class="footnote">Java 版暂时还不能备份，请先用其他方式保存。</p>
+      <ul class="pills" data-reveal data-delay="1"><li>网易版 PC</li><li>网易版 PE 目录</li><li>国际基岩版</li><li>Java 版</li></ul>
+      <p class="footnote">Java 版自 v1.0.3 起支持，备份前会先检查存档完整性。</p>
       <div class="fold" data-reveal>
         <button type="button" aria-expanded="false">查看存档目录</button>
         <div class="body"><div><div class="in-pad">
@@ -707,7 +707,7 @@ footer{border-top:1px solid var(--line);padding:44px 0 56px;color:var(--dim);fon
       <div class="fold" data-reveal><button type="button" aria-expanded="false">导入后游戏里看不到世界？</button><div class="body"><div><div class="in-pad">网易客户端只显示它登记过的世界。先在游戏里建一个空世界并完全退出，再用「覆盖指定世界」写入。</div></div></div></div>
       <div class="fold" data-reveal><button type="button" aria-expanded="false">恢复后进度不对怎么办？</button><div class="body"><div><div class="in-pad">在时间线上选「恢复前」那一份，换回恢复之前的状态。</div></div></div></div>
       <div class="fold" data-reveal><button type="button" aria-expanded="false">下载或安装时被拦住了？</button><div class="body"><div><div class="in-pad">安装包没有数字签名。浏览器里点下载记录旁的「⋯」选「保留」；Windows 弹窗里点「更多信息」再点「仍要运行」。运行前可核对指纹是否与 Release 页面一致：
-        <pre>Get-FileHash "MCVault-v1.0.2-win64-setup.exe" -Algorithm SHA256</pre></div></div></div></div>
+        <pre>Get-FileHash "MCVault-v1.0.14-win64-setup.exe" -Algorithm SHA256</pre></div></div></div></div>
     </div>
   </section>
 
