@@ -683,6 +683,20 @@ def t_update_done_scenarios():
     state = os.path.join(BASE, "update_state_test.json")
     os.environ["CUBEVAULT_UPDATE_STATE"] = state
     try:
+        # 场景 0（回归）：config.load 的白名单必须放行 last_run_version。
+        # v1.0.13 之前它不在 DEFAULTS 里，读进来即丢 —— "手动安装弹窗"
+        # 每次启动都因"没有历史"而不触发，且测试直接改内存 dict 测不出来
+        cfg_file = os.path.join(BASE, "cfg_last.json")
+        with open(cfg_file, "w", encoding="utf-8") as f:
+            json.dump({"last_run_version": "1.0.0"}, f)
+        os.environ["CUBEVAULT_CONFIG"] = cfg_file
+        try:
+            from app import config as cfgmod
+            loaded = cfgmod.load()
+            assert loaded.get("last_run_version") == "1.0.0", \
+                f"load 白名单丢了 last_run_version，只拿到 {loaded.get('last_run_version')!r}"
+        finally:
+            os.environ["CUBEVAULT_CONFIG"] = CFG
         captured = {}
 
         def grab_modal():

@@ -37,6 +37,7 @@ DEFAULTS = {
     "update_checked_at": "",
     "update_skip_version": "",
     "update_skip_at": "",
+    "last_run_version": "",      # 上次运行的版本号：变了就弹「更新完成」（load 白名单必须含它）
 }
 
 
