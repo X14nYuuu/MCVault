@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方块云匣 MCVault</title>
+<meta name="description" content="方块云匣：给每一个世界，留一条回去的路。本地运行的《我的世界》存档快照工具，支持网易版和国际基岩版。">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<style>
+/* 配色取自软件的深浅主题；版式：大留白、居中叙事，图文交替 */
+:root{
+  --bg:#F7F9FB; --alt:#EEF2F6; --panel:#FFFFFF; --ink:#111A24; --dim:#5B6878; --line:rgba(17,26,36,.09);
+  --accent:#15803D; --on-accent:#FFFFFF; --glow:rgba(34,197,94,.20); --glass:rgba(247,249,251,.72);
+  --blue:#1D5FBF; --purple:#6D43C0; --amber:#96600A; --lift:0 30px 70px -30px rgba(17,26,36,.30);
+  --blue-glow:rgba(96,165,250,.15); --shadow-soft:0 18px 50px -32px rgba(17,26,36,.28);
+  --community-bg:linear-gradient(135deg,rgba(21,128,61,.10),rgba(29,95,191,.08));
+  --font:system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0B1016; --alt:#0F161E; --panel:#141C26; --ink:#EDF3FA; --dim:#93A3B6; --line:rgba(237,243,250,.09);
+    --accent:#4ADE80; --on-accent:#07130C; --glow:rgba(74,222,128,.16); --glass:rgba(11,16,22,.68);
+    --blue:#60A5FA; --purple:#A78BFA; --amber:#FBBF24; --lift:0 30px 80px -30px rgba(0,0,0,.75);
+    --blue-glow:rgba(96,165,250,.10); --shadow-soft:0 20px 56px -30px rgba(0,0,0,.55);
+    --community-bg:linear-gradient(135deg,rgba(74,222,128,.09),rgba(96,165,250,.08));
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0B1016; --alt:#0F161E; --panel:#141C26; --ink:#EDF3FA; --dim:#93A3B6; --line:rgba(237,243,250,.09);
+  --accent:#4ADE80; --on-accent:#07130C; --glow:rgba(74,222,128,.16); --glass:rgba(11,16,22,.68);
+  --blue:#60A5FA; --purple:#A78BFA; --amber:#FBBF24; --lift:0 30px 80px -30px rgba(0,0,0,.75);
+  --blue-glow:rgba(96,165,250,.10); --shadow-soft:0 20px 56px -30px rgba(0,0,0,.55);
+  --community-bg:linear-gradient(135deg,rgba(74,222,128,.09),rgba(96,165,250,.08));
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:84px}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);line-height:1.75;font-size:16px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:hidden;overflow-x:clip}
+a{color:var(--accent);text-decoration:none}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.wrap{width:100%;max-width:1160px;margin:0 auto;padding:0 32px}
+
+nav{position:sticky;top:0;z-index:20;background:var(--glass);backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:32px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:650;color:var(--ink);margin-right:auto;white-space:nowrap}
+.brand img{width:30px;height:30px;border-radius:9px}
+nav .item{position:relative;color:var(--dim);font-size:14px;transition:color .3s}
+nav .item::after{content:"";position:absolute;left:0;right:0;bottom:-7px;height:2px;border-radius:2px;background:var(--accent);transform:scaleX(0);transition:transform .35s var(--ease)}
+nav .item:hover{color:var(--ink)}
+nav .item:hover::after{transform:scaleX(1)}
+nav .get{font-size:13px;font-weight:600;padding:7px 18px;border-radius:99px;background:var(--accent);color:var(--on-accent);white-space:nowrap;transition:transform .3s var(--ease),box-shadow .3s var(--ease)}
+nav .get:hover{transform:translateY(-1px);box-shadow:0 8px 22px -12px var(--accent)}
+@media (max-width:680px){nav .item{display:none}nav .wrap{height:60px}}
+
+.hero{position:relative;overflow:hidden;text-align:center;padding:112px 0 32px}
+.hero::before{content:"";position:absolute;left:50%;top:-180px;width:min(1180px,150vw);height:820px;transform:translateX(-50%);background:radial-gradient(closest-side,var(--glow),transparent);pointer-events:none;animation:ambient 12s ease-in-out infinite alternate}
+.hero::after{content:"";position:absolute;right:-160px;top:160px;width:520px;height:520px;background:radial-gradient(circle,var(--blue-glow),transparent 68%);pointer-events:none;animation:ambientSide 16s ease-in-out 1s infinite alternate-reverse}
+.hero>*{position:relative;z-index:1}
+@keyframes ambient{from{opacity:.65;transform:translateX(-50%) scale(.96)}to{opacity:1;transform:translateX(-50%) scale(1.06)}}
+@keyframes ambientSide{from{opacity:.45;transform:translate3d(0,0,0) scale(.94)}to{opacity:.85;transform:translate3d(-40px,24px,0) scale(1.08)}}
+.hero .logo{width:96px;height:96px;border-radius:25px;filter:drop-shadow(0 18px 24px rgba(0,0,0,.20))}
+h1{font-size:clamp(30px,8.6vw,84px);line-height:1.28;font-weight:750;letter-spacing:-.035em;margin-top:24px}
+h1 .l{display:block;min-height:1.28em}
+@media (min-width:1010px){h1 .name,h1 .rot{display:inline-block}h1 .name{margin-right:.12em}h1 .tail{display:block}}
+.rot{color:var(--accent);white-space:nowrap}
+.ch{display:inline-block;white-space:pre;vertical-align:top;width:0;opacity:0;transform:translateY(.18em) scale(.98);filter:blur(6px);
+  transition:width .28s var(--ease),opacity .28s ease,transform .28s var(--ease),filter .28s ease}
+.ch.on{opacity:1;transform:none;filter:blur(0)}
+.ch.off{width:0!important;opacity:0;transform:translateY(-.18em) scale(.98);filter:blur(6px)}
+.caret{display:inline-block;width:3px;height:.9em;margin-left:5px;vertical-align:-.08em;border-radius:2px;background:var(--accent);animation:blink 1.1s ease-in-out infinite}
+@keyframes blink{50%{opacity:0}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.slogan{font-size:clamp(18px,2.6vw,24px);color:var(--dim);margin-top:24px;letter-spacing:.04em;line-height:1.7}
+.actions{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:40px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px 30px;border-radius:99px;font-weight:600;border:1px solid var(--line);background:var(--panel);color:var(--ink);transition:transform .4s var(--ease),box-shadow .4s var(--ease),border-color .4s var(--ease)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.btn:hover{transform:translateY(-3px);box-shadow:0 16px 34px -16px var(--accent);border-color:var(--accent)}
+.btn:active{transform:scale(.97)}
+.fine{margin-top:18px;color:var(--dim);font-size:13px;letter-spacing:.02em}
+.stage{margin-top:80px;perspective:1600px}
+.stage .tilt{transform-origin:50% 0;will-change:transform}
+
+.enter{animation:enter 1.1s var(--ease) both}
+@keyframes enter{from{opacity:0;filter:blur(18px);transform:translateY(26px)}to{opacity:1;filter:none;transform:none}}
+.reveal{opacity:0;filter:blur(8px);transform:translateY(24px);transition:opacity .9s var(--ease),filter .9s var(--ease),transform .9s var(--ease);transition-delay:var(--d,0s)}
+.reveal.in{opacity:1;filter:blur(0);transform:none}
+
+.shot{display:block;width:100%;padding:0;border:0;border-radius:24px;overflow:hidden;background:var(--panel);cursor:zoom-in;box-shadow:var(--lift),0 0 0 1px var(--line);transition:transform .6s var(--ease),box-shadow .6s var(--ease)}
+.shot img{display:block;width:100%;height:auto;border-radius:inherit}
+.shot:hover{transform:translateY(-6px);box-shadow:0 38px 84px -34px rgba(17,26,36,.36),0 0 0 1px var(--line)}
+
+section{padding:136px 0}
+section.alt{background:var(--alt);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+h2{font-size:clamp(30px,5.4vw,52px);line-height:1.25;font-weight:700;letter-spacing:-.03em;text-wrap:balance}
+.sub{font-size:clamp(16px,2.2vw,20px);color:var(--dim);margin-top:18px;text-wrap:balance;line-height:1.8}
+.head{text-align:center;margin-bottom:68px}
+
+.moments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.card{background:var(--panel);border-radius:28px;padding:34px 30px;box-shadow:0 0 0 1px var(--line),var(--shadow-soft)}
+.moments .card{position:relative;overflow:hidden;border:1px solid var(--line);transition:transform .5s var(--ease),box-shadow .5s var(--ease)}
+.moments .card::before{content:"";position:absolute;top:-80px;right:-60px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,var(--c),transparent 68%);opacity:.10;pointer-events:none}
+.moments .card:hover{transform:translateY(-6px);box-shadow:0 24px 58px -34px rgba(17,26,36,.38),0 0 0 1px var(--line)}
+.moments h3{position:relative;color:var(--c);font-size:14px;font-weight:700;letter-spacing:.05em}
+.moments .big{position:relative;font-size:21px;font-weight:650;margin:18px 0 10px;line-height:1.5}
+.card p.small{position:relative;color:var(--dim);font-size:14px}
+@media (max-width:900px){.moments{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.moments{grid-template-columns:1fr}}
+.footnote{text-align:center;color:var(--dim);font-size:13px;margin-top:32px}
+
+.row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:80px;align-items:center}
+.row+.row{margin-top:152px}
+.row.flip>.text{order:2}
+.row h2{font-size:clamp(28px,3.8vw,40px)}
+.tags{display:flex;flex-wrap:wrap;gap:10px;list-style:none;margin-top:28px}
+.tags li{font-size:13px;color:var(--dim);padding:6px 14px;border-radius:99px;box-shadow:0 0 0 1px var(--line);background:var(--panel)}
+.narrow{max-width:520px;width:100%;justify-self:center}
+@media (max-width:800px){.row{grid-template-columns:minmax(0,1fr);gap:40px}.row.flip>.text{order:0}.row+.row{margin-top:104px}.row .text{text-align:center}.tags{justify-content:center}}
+
+/* 滚动叙事的回退流程：sticky 固定舞台，滚动只推进状态，不接管页面滚动 */
+.journey{position:relative;padding:0;background:radial-gradient(ellipse at 8% 24%,var(--glow),transparent 35%),radial-gradient(ellipse at 92% 76%,var(--blue-glow),transparent 32%),var(--bg)}
+.journey-track{position:relative;height:calc(100vh + 420vh);height:calc(100svh + 420svh)}
+.journey-pin{position:sticky;top:0;display:flex;align-items:center;min-height:100vh;min-height:100svh;overflow:hidden}
+.journey-pin::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:72px 72px;opacity:.18;mask-image:radial-gradient(ellipse at center,black,transparent 74%);-webkit-mask-image:radial-gradient(ellipse at center,black,transparent 74%);pointer-events:none}
+.journey-layout{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:center;min-height:100vh;min-height:100svh;padding-top:clamp(86px,10vh,112px);padding-bottom:clamp(30px,5vh,52px)}
+.journey-head{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-bottom:clamp(32px,5vh,54px)}
+.journey .eyebrow{font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--accent);margin-bottom:10px}
+.journey-head h2{font-size:clamp(34px,4.4vw,52px);letter-spacing:-.035em;line-height:1.16}
+.journey .sub{font-size:16px;margin-top:10px;line-height:1.7}
+.journey-hint{display:flex;align-items:center;gap:12px;margin-bottom:6px;color:var(--dim);font-size:12px;white-space:nowrap}
+.scroll-wheel{position:relative;width:20px;height:32px;border:1.5px solid var(--line);border-radius:99px;flex:none}
+.scroll-wheel::after{content:"";position:absolute;left:50%;top:7px;width:3px;height:7px;border-radius:3px;background:var(--accent);transform:translateX(-50%);animation:wheelDrop 1.8s ease-in-out infinite}
+@keyframes wheelDrop{0%{opacity:0;transform:translate(-50%,0)}30%{opacity:1}70%{opacity:1;transform:translate(-50%,9px)}100%{opacity:0;transform:translate(-50%,9px)}}
+.journey.is-done .journey-hint{color:var(--accent)}
+.journey.is-done .scroll-wheel{opacity:.48}
+.journey.is-done .scroll-wheel::after{top:11px;animation:none;opacity:.65}
+
+.journey-stage{display:grid;grid-template-columns:minmax(0,.9fr) minmax(420px,1.1fr);gap:clamp(42px,7vw,96px);align-items:center}
+.journey-story{min-width:0;min-height:334px;display:flex;flex-direction:column;justify-content:center}
+.step-counter{display:flex;align-items:flex-end;gap:10px;line-height:1;margin-bottom:24px;font-variant-numeric:tabular-nums}
+.step-number{font-size:clamp(78px,9.4vw,132px);font-weight:750;line-height:.82;letter-spacing:-.075em;background:linear-gradient(135deg,var(--accent),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent}
+.step-total{padding-bottom:7px;color:var(--dim);font-size:14px;font-weight:600;letter-spacing:.05em}
+.step-copy{will-change:transform,opacity,filter}
+.step-label{margin:0 0 8px;color:var(--accent);font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+.step-title{min-height:1.18em;margin:0;font-size:clamp(34px,4.4vw,52px);line-height:1.18;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+.step-text{min-height:4.9em;margin:17px 0 0;max-width:460px;color:var(--dim);font-size:clamp(15px,1.5vw,17px);line-height:1.85;text-wrap:pretty}
+.step-note{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;margin:24px 0 0;padding:7px 13px;border-radius:99px;background:var(--panel);box-shadow:0 0 0 1px var(--line);color:var(--dim);font-size:12px;transition:color .4s,background .4s}
+.step-note::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--glow)}
+.journey[data-phase="4"] .step-note,.journey.is-done .step-note{color:var(--accent);background:var(--glow)}
+
+.journey-scene{position:relative;min-height:clamp(360px,48vh,470px);display:grid;place-items:center;perspective:1400px}
+.scene-glow{position:absolute;width:72%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--glow),transparent 68%);filter:blur(4px);opacity:.7;animation:sceneBreathe 8s ease-in-out infinite alternate;pointer-events:none}
+@keyframes sceneBreathe{to{transform:scale(1.08);opacity:1}}
+.scene-window{position:relative;z-index:1;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:30px;background:var(--panel);box-shadow:var(--lift),0 0 0 1px var(--line);transform:rotateY(-2.5deg) rotateX(1deg);transition:opacity .65s var(--ease),transform .8s var(--ease),filter .65s var(--ease)}
+.scene-bar{height:47px;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--line);color:var(--dim);font-size:11px;letter-spacing:.02em}
+.scene-traffic{display:flex;gap:6px}
+.scene-traffic i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.scene-traffic i:first-child{background:var(--accent);opacity:.7}
+.scene-bar strong{font-size:12px;font-weight:600;color:var(--ink)}
+.scene-local{margin-left:auto;padding:3px 9px;border-radius:99px;background:var(--alt);font-size:10px;color:var(--dim)}
+.scene-body{position:relative;padding:24px 26px 20px;background:linear-gradient(180deg,var(--panel),var(--alt))}
+.scene-topline{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:11px;color:var(--dim)}
+.scene-signal{display:inline-flex;align-items:center;gap:8px}
+.scene-signal i{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--glow);animation:signalPulse 2.2s ease-in-out infinite}
+@keyframes signalPulse{50%{opacity:.45;transform:scale(.72)}}
+.scene-canvas{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:center;gap:8px;margin-top:18px}
+.scene-plate{position:relative;min-height:146px;padding:17px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:18px;background:var(--panel);box-shadow:0 12px 30px -24px rgba(17,26,36,.4);overflow:hidden;transition:transform .6s var(--ease),box-shadow .6s var(--ease),border-color .5s}
+.plate-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:12px}
+.plate-tag{padding:3px 8px;border-radius:99px;background:var(--alt);color:var(--dim);font-size:9px;line-height:1.5;white-space:nowrap}
+.file-glyph{position:relative;width:34px;height:40px;border-radius:8px;background:linear-gradient(160deg,var(--glow),var(--alt));border:1px solid var(--line)}
+.file-glyph::before{content:"";position:absolute;right:-1px;top:-1px;width:12px;height:12px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0 7px 0 5px;background:var(--panel)}
+.file-glyph::after{content:"";position:absolute;left:8px;right:8px;bottom:10px;height:2px;border-radius:2px;background:var(--accent);box-shadow:0 -6px 0 var(--line),0 -12px 0 var(--line);opacity:.55}
+.snapshot-glyph{background:linear-gradient(160deg,var(--blue-glow),var(--alt))}
+.snapshot-glyph::after{background:var(--blue)}
+.scene-plate strong{display:block;margin-top:auto;font-size:17px;line-height:1.35;font-weight:650;color:var(--ink)}
+.scene-plate small{display:block;margin-top:3px;color:var(--dim);font-size:10px}
+.plate-tag.backed{color:var(--accent);background:var(--glow);opacity:0;transform:translateY(-4px);transition:opacity .4s,transform .4s}
+.scene-bridge{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--panel);box-shadow:0 0 0 1px var(--line),0 6px 18px -10px rgba(17,26,36,.4);position:relative;z-index:2;transition:background .4s}
+.scene-bridge::after{content:"";width:8px;height:8px;border-top:1.5px solid var(--accent);border-right:1.5px solid var(--accent);transform:rotate(45deg) translate(-1px,1px)}
+.scan-beam{position:absolute;inset:0;border-radius:inherit;overflow:hidden;opacity:0;pointer-events:none}
+.scan-beam::before{content:"";position:absolute;top:0;left:-40%;width:32%;height:100%;background:linear-gradient(90deg,transparent,var(--glow),transparent);transform:skewX(-14deg)}
+.journey[data-phase="1"] .scan-beam{opacity:1}
+.journey[data-phase="1"] .scan-beam::before{animation:fileScan 1.9s ease-in-out infinite}
+@keyframes fileScan{to{left:120%}}
+.journey[data-phase="1"] .snapshot-plate{border-color:var(--blue)}
+.journey[data-phase="2"] .plate-tag.backed,
+.journey[data-phase="3"] .plate-tag.backed,
+.journey[data-phase="4"] .plate-tag.backed{opacity:1;transform:none}
+.journey[data-phase="3"] .snapshot-plate{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow),0 18px 36px -26px rgba(17,26,36,.5);transform:translateY(-3px)}
+.journey[data-phase="3"] .scene-bridge{background:var(--accent)}
+.journey[data-phase="3"] .scene-bridge::after{border-color:var(--on-accent)}
+.journey[data-phase="4"] .world-plate{border-color:var(--accent);box-shadow:0 0 0 3px var(--glow)}
+
+.trash-dock{position:relative;display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden;transition:border-color .5s,background .5s}
+.trash-shape{position:relative;width:22px;height:23px;border:1.5px solid var(--dim);border-top:0;border-radius:3px 3px 7px 7px;flex:none;transition:border-color .4s}
+.trash-shape::before{content:"";position:absolute;left:-4px;top:-4px;width:28px;height:1.5px;border-radius:2px;background:var(--dim);transition:background .4s}
+.trash-shape::after{content:"";position:absolute;left:6px;top:-8px;width:8px;height:4px;border:1.5px solid var(--dim);border-bottom:0;border-radius:3px 3px 0 0;transition:border-color .4s}
+.trash-dock strong{display:block;font-size:12px;font-weight:650}
+.trash-dock small{display:block;color:var(--dim);font-size:10px;margin-top:1px}
+.trash-count{margin-left:auto;color:var(--dim);font-size:10px;white-space:nowrap}
+.trash-old{position:absolute;right:70px;top:50%;padding:3px 7px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font-size:9px;color:var(--dim);opacity:0;transform:translateY(-30px) rotate(8deg);transition:opacity .55s var(--ease),transform .65s var(--ease)}
+.journey[data-phase="4"] .trash-dock{border-color:var(--accent);background:var(--glow)}
+.journey[data-phase="4"] .trash-shape,.journey[data-phase="4"] .trash-shape::before,.journey[data-phase="4"] .trash-shape::after{border-color:var(--accent)}
+.journey[data-phase="4"] .trash-shape::before{background:var(--accent)}
+.journey[data-phase="4"] .trash-old{opacity:1;transform:translateY(-50%) rotate(-4deg)}
+
+.scene-meter{height:2px;margin-top:16px;border-radius:2px;background:var(--line);overflow:hidden}
+.scene-meter span{display:block;width:16%;height:100%;border-radius:inherit;background:var(--accent);transition:width .7s var(--ease)}
+
+.scene-check{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;visibility:hidden;opacity:0;transform:scale(.94);pointer-events:none;transition:opacity .7s var(--ease),transform .7s var(--ease),visibility .7s}
+.scene-check strong{margin-top:24px;font-size:23px;letter-spacing:-.02em}
+.scene-check small{margin-top:6px;color:var(--dim);font-size:12px}
+.check-halo{position:absolute;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,var(--glow),transparent 68%);opacity:0;transform:scale(.6)}
+.check-disc{position:relative;display:grid;place-items:center;width:140px;height:140px;border-radius:50%;background:var(--accent);color:var(--on-accent);box-shadow:0 24px 60px -22px var(--accent),inset 0 1px 0 rgba(255,255,255,.22)}
+.check-disc::before{content:"";position:absolute;inset:-16px;border:1px solid var(--accent);border-radius:50%;opacity:.16}
+.check-disc svg{width:58px;height:58px;overflow:visible}
+.check-path{fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}
+.journey.is-done .scene-check{visibility:visible;opacity:1;transform:none}
+.journey.is-done .scene-window{opacity:0;filter:blur(12px);transform:translateY(-12px) scale(.94) rotateY(0) rotateX(0)}
+.journey.is-done .check-disc{animation:checkPop .8s var(--ease) both}
+.journey.is-done .check-halo{animation:checkHalo 1.5s var(--ease) both}
+.journey.is-done .check-path{animation:checkDraw .7s .2s var(--ease) forwards}
+.journey.is-done .scene-check strong,.journey.is-done .scene-check small{animation:checkText .6s .45s var(--ease) both}
+@keyframes checkPop{0%{opacity:0;transform:scale(.62)}62%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:scale(1)}}
+@keyframes checkHalo{0%{opacity:0;transform:scale(.55)}35%{opacity:1}100%{opacity:0;transform:scale(1.35)}}
+@keyframes checkDraw{to{stroke-dashoffset:0}}
+@keyframes checkText{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+.journey-controls{display:flex;align-items:flex-start;justify-content:space-between;gap:36px;margin-top:clamp(28px,4.5vh,46px)}
+.journey-rail-wrap{position:relative;flex:1;max-width:760px}
+.rail-line{position:absolute;left:10%;right:10%;top:10px;height:1px;background:var(--line);overflow:hidden}
+.rail-line span{display:block;width:0;height:100%;background:var(--accent);transition:width .6s var(--ease)}
+.journey-rail{position:relative;z-index:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));list-style:none;margin:0;padding:0}
+.journey-rail li{min-width:0}
+.journey-rail button{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;padding:0;border:0;background:none;color:var(--dim);font-size:11px;cursor:pointer}
+.rail-dot{display:grid;place-items:center;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--bg);font-size:8px;line-height:1;font-variant-numeric:tabular-nums;transition:color .35s,background .35s,border-color .35s,transform .35s,box-shadow .35s}
+.rail-name{white-space:nowrap;transition:color .35s}
+.journey-rail button.is-past .rail-dot{border-color:var(--accent);color:var(--accent);background:var(--panel)}
+.journey-rail button.is-active .rail-dot{border-color:var(--accent);background:var(--accent);color:var(--on-accent);transform:scale(1.16);box-shadow:0 0 0 5px var(--glow)}
+.journey-rail button.is-active .rail-name{color:var(--ink);font-weight:650}
+.journey-rail button:hover .rail-dot{border-color:var(--accent)}
+.journey-next{display:flex;align-items:center;gap:9px;margin:0;padding:0;color:var(--dim);font-size:11px;white-space:nowrap}
+.next-arrow{position:relative;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);transition:transform .45s var(--ease),border-color .4s}
+.next-arrow::before{content:"";width:7px;height:7px;border-right:1.4px solid var(--dim);border-bottom:1.4px solid var(--dim);transform:translateY(-2px) rotate(45deg);transition:border-color .4s}
+.journey.is-done .next-arrow{transform:rotate(180deg)}
+.journey.is-done .journey-next{color:var(--accent)}
+
+@media (max-width:900px){
+  .journey-layout{padding-top:clamp(74px,9vh,92px);padding-bottom:26px}
+  .journey-head{align-items:flex-start;margin-bottom:22px}
+  .journey .eyebrow{margin-bottom:6px}
+  .journey-head h2{font-size:clamp(30px,5.6vw,38px)}
+  .journey .sub{display:none}
+  .journey-hint{display:none}
+  .journey-stage{grid-template-columns:1fr;gap:20px}
+  .journey-story{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start;min-height:0}
+  .step-counter{display:block;margin:0;padding-top:2px}
+  .step-number{display:block;font-size:58px;line-height:.88}
+  .step-total{padding:7px 0 0;text-align:right;font-size:10px}
+  .step-label{font-size:10px;margin-bottom:4px}
+  .step-title{font-size:clamp(27px,4.5vw,34px)}
+  .step-text{min-height:3.7em;margin-top:10px;font-size:13px;line-height:1.7}
+  .step-note{margin-top:12px;padding:5px 10px;font-size:10px}
+  .journey-scene{min-height:278px;max-width:600px;width:100%;justify-self:center}
+  .scene-window{transform:none}
+  .scene-bar{height:38px;padding:0 15px}
+  .scene-body{padding:15px 18px 14px}
+  .scene-topline{font-size:10px}
+  .scene-canvas{margin-top:11px;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);gap:6px}
+  .scene-plate{min-height:108px;padding:13px;border-radius:15px}
+  .plate-head{margin-bottom:7px}
+  .file-glyph{width:27px;height:32px;border-radius:6px}
+  .file-glyph::before{width:10px;height:10px}
+  .file-glyph::after{left:6px;right:6px;bottom:8px;box-shadow:0 -5px 0 var(--line),0 -10px 0 var(--line)}
+  .scene-plate strong{font-size:14px}
+  .scene-plate small{font-size:9px}
+  .plate-tag{font-size:8px;padding:2px 6px}
+  .scene-bridge{width:27px;height:27px}
+  .scene-bridge::after{width:6px;height:6px}
+  .trash-dock{margin-top:10px;padding:9px 12px}
+  .trash-shape{transform:scale(.82)}
+  .trash-dock strong{font-size:11px}
+  .scene-meter{margin-top:10px}
+  .scene-check strong{font-size:20px;margin-top:16px}
+  .check-disc{width:112px;height:112px}
+  .check-disc svg{width:48px;height:48px}
+  .check-halo{width:220px;height:220px}
+  .journey-controls{margin-top:18px;gap:18px}
+  .rail-dot{width:18px;height:18px;font-size:7px}
+  .rail-line{top:8.5px}
+  .journey-rail button{gap:6px;font-size:10px}
+}
+@media (max-width:680px){
+  .journey-layout{padding-top:74px;padding-bottom:18px}
+  .journey-head h2{font-size:clamp(25px,7.4vw,31px)}
+  .journey-head .eyebrow{font-size:10px;letter-spacing:.13em}
+  .journey-stage{gap:14px}
+  .journey-story{grid-template-columns:52px minmax(0,1fr);gap:14px}
+  .step-number{font-size:46px}
+  .step-total{font-size:8px;padding-top:5px}
+  .step-title{font-size:clamp(24px,7vw,30px);line-height:1.2}
+  .step-label{letter-spacing:.1em}
+  .step-text{font-size:12.5px;line-height:1.65;min-height:4.95em}
+  .step-note{font-size:9.5px;gap:6px;margin-top:9px}
+  .journey-scene{min-height:244px}
+  .scene-body{padding:12px 14px 12px}
+  .scene-bar{height:34px;padding:0 13px}
+  .scene-bar strong{font-size:11px}
+  .scene-local{font-size:8px;padding:2px 7px}
+  .scene-canvas{margin-top:9px;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr)}
+  .scene-plate{min-height:90px;padding:10px}
+  .plate-head{margin-bottom:4px}
+  .file-glyph{width:23px;height:27px}
+  .file-glyph::before{width:8px;height:8px}
+  .file-glyph::after{left:5px;right:5px;bottom:7px;box-shadow:0 -4px 0 var(--line),0 -8px 0 var(--line)}
+  .scene-plate strong{font-size:12px}
+  .scene-bridge{width:23px;height:23px}
+  .trash-dock{gap:9px;margin-top:8px;padding:7px 10px}
+  .trash-dock small{font-size:8.5px}
+  .trash-count{font-size:8px}
+  .trash-old{right:56px;font-size:8px}
+  .scene-meter{margin-top:8px}
+  .check-disc{width:98px;height:98px}
+  .check-disc svg{width:42px;height:42px}
+  .scene-check strong{font-size:18px;margin-top:12px}
+  .scene-check small{font-size:10px}
+  .journey-controls{margin-top:14px;gap:10px}
+  .journey-rail-wrap{max-width:none}
+  .journey-rail button{gap:5px}
+  .rail-name{display:none}
+  .journey-next{font-size:9.5px;gap:5px}
+  .next-arrow{width:21px;height:21px}
+  .next-arrow::before{width:6px;height:6px}
+}
+@media (min-width:901px) and (max-height:780px){
+  .journey-layout{padding-top:78px;padding-bottom:22px}
+  .journey-head{margin-bottom:22px}
+  .journey-head h2{font-size:clamp(32px,3.8vw,42px)}
+  .journey .sub{margin-top:6px;font-size:14px}
+  .journey-story{min-height:292px}
+  .step-counter{margin-bottom:16px}
+  .step-number{font-size:clamp(68px,7vw,102px)}
+  .step-text{min-height:4.7em;margin-top:12px;font-size:14px;line-height:1.75}
+  .step-note{margin-top:16px}
+  .journey-scene{min-height:342px}
+  .scene-bar{height:40px}
+  .scene-body{padding:18px 20px 15px}
+  .scene-plate{min-height:116px;padding:14px}
+  .trash-dock{margin-top:12px;padding:9px 12px}
+  .journey-controls{margin-top:22px}
+}
+
+.seg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:99px;background:var(--panel);box-shadow:0 0 0 1px var(--line);margin-top:32px}
+.seg span{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:99px;background:var(--accent);transition:transform .5s var(--ease)}
+.seg button{position:relative;border:0;background:none;padding:6px 26px;cursor:pointer;font-size:14px;transition:color .4s}
+.seg button[aria-pressed="true"]{color:var(--on-accent)}
+.seg.right span{transform:translateX(100%)}
+.themes .shot{position:relative;aspect-ratio:1180/740;max-width:900px;margin:0 auto}
+.themes .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;transition:opacity .8s var(--ease),filter .8s var(--ease)}
+.themes .shot img.hide{opacity:0;filter:blur(20px)}
+
+.bento{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.bento .card{min-height:156px;display:flex;flex-direction:column;justify-content:center}
+.bento .card:not(.reveal){transition:transform .5s var(--ease),box-shadow .5s var(--ease)}
+.bento .card:hover{transform:translateY(-6px);box-shadow:var(--lift),0 0 0 1px var(--line)}
+.bento h3{font-size:19px;margin-bottom:10px}
+@media (max-width:820px){.bento{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:520px){.bento{grid-template-columns:1fr}}
+
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:48px;text-align:center}
+.trio h3{font-size:clamp(24px,3vw,32px);margin-bottom:12px}
+.trio p{color:var(--dim)}
+@media (max-width:700px){.trio{grid-template-columns:1fr;gap:48px}}
+
+.pills{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;list-style:none}
+.pills li{padding:14px 26px;border-radius:99px;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-weight:600}
+
+.fold{max-width:820px;margin:0 auto;border-bottom:1px solid var(--line)}
+.fold>button{display:flex;justify-content:space-between;align-items:center;gap:16px;width:100%;padding:26px 8px;border:0;background:none;text-align:left;font-size:17px;font-weight:600;cursor:pointer}
+.fold>button::after{content:"+";font-size:22px;font-weight:400;color:var(--dim);transition:transform .45s var(--ease)}
+.fold>button[aria-expanded="true"]::after{transform:rotate(45deg)}
+.body{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .5s var(--ease),visibility .5s}
+.body>div{overflow:hidden;min-height:0;min-width:0;color:var(--dim);font-size:15px;opacity:0;filter:blur(8px);transition:opacity .5s,filter .5s}
+.fold>button[aria-expanded="true"]+.body{grid-template-rows:1fr;visibility:visible}
+.fold>button[aria-expanded="true"]+.body>div{opacity:1;filter:blur(0)}
+.body .in-pad{padding:0 4px 24px}
+code,pre{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+code{overflow-wrap:anywhere}
+pre{margin-top:12px;padding:14px 16px;border-radius:12px;background:var(--panel);overflow-x:auto}
+
+.community-card{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:56px;align-items:center;padding:60px 64px;border:1px solid var(--line);border-radius:36px;background:var(--community-bg);box-shadow:var(--shadow-soft)}
+.community-card::after{content:"";position:absolute;right:-90px;bottom:-140px;width:360px;height:360px;border-radius:50%;background:radial-gradient(circle,var(--glow),transparent 68%);pointer-events:none}
+.community-copy{position:relative;z-index:1}
+.community .eyebrow{font-size:13px;font-weight:700;letter-spacing:.16em;color:var(--accent);margin-bottom:14px}
+.community h2{font-size:clamp(30px,4vw,46px)}
+.community .sub{max-width:620px}
+.qq-panel{position:relative;z-index:1;min-width:288px;padding:30px;border-radius:26px;background:var(--glass);box-shadow:0 0 0 1px var(--line);text-align:center;backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%)}
+.qq-label{font-size:13px;color:var(--dim);letter-spacing:.08em}
+.qq-number{display:block;margin:6px 0 20px;font-size:32px;line-height:1.3;font-weight:750;letter-spacing:.06em;color:var(--ink);font-variant-numeric:tabular-nums}
+.qq-panel .btn{width:100%;cursor:pointer}
+.qq-tip{margin-top:14px;font-size:12px;color:var(--dim)}
+
+.final{text-align:center}
+.final img{width:80px;height:80px;margin-bottom:28px;border-radius:21px}
+
+footer{border-top:1px solid var(--line);padding:44px 0 56px;color:var(--dim);font-size:13px;text-align:center;line-height:2}
+.footer-qq{margin:6px 0;color:var(--ink);font-weight:600}
+.toast{position:fixed;left:50%;bottom:28px;z-index:80;max-width:calc(100vw - 40px);transform:translate(-50%,18px);padding:12px 20px;border-radius:99px;background:var(--ink);color:var(--bg);box-shadow:var(--lift);opacity:0;pointer-events:none;transition:opacity .3s var(--ease),transform .3s var(--ease);font-size:14px;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:800px){
+  .community-card{grid-template-columns:1fr;gap:36px;padding:44px}
+  .qq-panel{width:100%;min-width:0}
+}
+@media (max-width:680px){
+  .wrap{padding:0 20px}
+  .hero{padding-top:88px}
+  .stage{margin-top:56px}
+  section{padding:96px 0}
+  .head{margin-bottom:48px}
+  .card{padding:28px 24px;border-radius:24px}
+  .shot{border-radius:18px}
+  .community-card{padding:36px 24px;border-radius:28px}
+  .qq-panel{padding:26px 22px;border-radius:22px}
+  .qq-number{font-size:28px}
+}
+
+.viewer{position:fixed;inset:0;z-index:50;cursor:zoom-out;overscroll-behavior:contain;touch-action:none}
+.viewer .veil{position:absolute;inset:0;background:var(--glass);backdrop-filter:blur(28px) saturate(150%);-webkit-backdrop-filter:blur(28px) saturate(150%)}
+.viewer img{position:fixed;display:block;transform-origin:0 0;border-radius:14px;box-shadow:var(--lift)}
+.viewer button{position:fixed;top:16px;right:16px;width:40px;height:40px;border-radius:50%;border:0;background:var(--panel);box-shadow:0 0 0 1px var(--line);font-size:22px;line-height:1;cursor:pointer}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .caret{display:none}
+  .journey .check-path{stroke-dashoffset:0}
+}
+</style>
+</head>
+<body>
+
+<nav aria-label="主导航">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="">方块云匣</a>
+    <a class="item" href="#features">功能</a>
+    <a class="item" href="#versions">支持版本</a>
+    <a class="item" href="#faq">常见问题</a>
+    <a class="item" href="#community">QQ 群</a>
+    <a class="item" href="https://github.com/X14nYuuu/MCVault" target="_blank" rel="noopener">GitHub</a>
+    <a class="get" href="#download">下载</a>
+  </div>
+</nav>
+
+<main id="top">
+
+  <header class="hero">
+    <div class="wrap">
+      <img class="logo enter" src="img/icon.png" alt="方块云匣图标：草方块上的一朵云">
+      <h1 class="enter" style="animation-delay:.12s">
+        <span class="sr">方块云匣是我的世界存档备份工具</span>
+        <span aria-hidden="true">
+          <span class="l name">方块云匣是</span>
+          <span class="l rot"><span id="typed">随时能回滚的</span><span class="caret"></span></span>
+          <span class="l tail">我的世界存档备份工具</span>
+        </span>
+      </h1>
+      <p class="slogan enter" style="animation-delay:.28s">给每一个世界，留一条回去的路。</p>
+      <div class="actions enter" style="animation-delay:.42s">
+        <a class="btn main" href="#download">免费下载</a>
+        <a class="btn" href="https://github.com/X14nYuuu/MCVault" target="_blank" rel="noopener">查看源码</a>
+      </div>
+      <p class="fine enter" style="animation-delay:.52s">Windows 10 / 11，MIT 开源，v1.0.2</p>
+      <div class="stage enter" style="animation-delay:.66s">
+        <div class="tilt" id="tilt">
+          <button class="shot" type="button" aria-label="放大主界面截图"><img src="img/main.png" width="1180" height="740" alt="主界面：世界列表和快照时间线"></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section>
+    <div class="wrap">
+      <div class="head" data-reveal>
+        <h2>有快照，就回得来。</h2>
+        <p class="sub">炸掉的家，拆错的红石，覆盖掉的世界。</p>
+      </div>
+      <div class="moments">
+        <div class="card" style="--c:var(--accent)" data-reveal><h3>手动备份</h3><p class="big">重要时刻，<br>亲手封存。</p><p class="small">不会被自动清理。</p></div>
+        <div class="card" style="--c:var(--blue)" data-reveal data-delay="1"><h3>自动备份</h3><p class="big">你只管玩，<br>它来记。</p><p class="small">勾选世界后定时进行。</p></div>
+        <div class="card" style="--c:var(--purple)" data-reveal data-delay="2"><h3>退出存档</h3><p class="big">下线那刻，<br>顺手收好。</p><p class="small">游戏退出后补一份。</p></div>
+        <div class="card" style="--c:var(--amber)" data-reveal data-delay="3"><h3>恢复前</h3><p class="big">回到过去，<br>先留住现在。</p><p class="small">恢复时给当前存档留底。</p></div>
+      </div>
+      <p class="footnote">自动与退出快照默认每个世界保留 8 份，可调整。程序需保持运行。</p>
+    </div>
+  </section>
+
+  <section class="alt" id="features">
+    <div class="wrap">
+      <div class="row">
+        <div class="text" data-reveal>
+          <h2>时光，按世界收好。</h2>
+          <p class="sub">哪一天，哪一刻，一眼找到。</p>
+          <ul class="tags"><li>快照时间线</li><li>按世界折叠</li><li>来源标签</li><li>体积与文件数</li></ul>
+        </div>
+        <figure data-reveal data-delay="1"><button class="shot" type="button" aria-label="放大备份库截图"><img src="img/backup-library.png" width="1180" height="740" loading="lazy" alt="备份库，快照按世界分组"></button></figure>
+      </div>
+      <div class="row flip">
+        <div class="text" data-reveal>
+          <h2>进游戏前，先安心。</h2>
+          <p class="sub">一次体检，结论清清楚楚。</p>
+          <ul class="tags"><li>level.dat 解析</li><li>地形数据检查</li><li>三档结论</li><li>基岩版格式</li></ul>
+        </div>
+        <figure class="narrow" data-reveal data-delay="1"><button class="shot" type="button" aria-label="放大体检截图"><img src="img/health-check.png" width="660" height="520" loading="lazy" alt="体检结果：可以放心进游戏"></button></figure>
+      </div>
+      <div class="row">
+        <div class="text" data-reveal>
+          <h2>世界，随身带走。</h2>
+          <p class="sub">换一台电脑，接着冒险。</p>
+          <ul class="tags"><li>普通 zip</li><li>附带清单</li><li>逐份勾选</li><li>支持导入</li></ul>
+        </div>
+        <figure class="narrow" data-reveal data-delay="1"><button class="shot" type="button" aria-label="放大导出截图"><img src="img/export.png" width="700" height="664" loading="lazy" alt="导出对话框"></button></figure>
+      </div>
+      <div class="row flip">
+        <div class="text" data-reveal>
+          <h2>手滑，也有余地。</h2>
+          <p class="sub">删掉的先进回收站，随时放回。</p>
+          <ul class="tags"><li>快照可找回</li><li>整个世界可找回</li><li>已有备份不受影响</li></ul>
+        </div>
+        <figure data-reveal data-delay="1"><button class="shot" type="button" aria-label="放大删除确认截图"><img src="img/delete-world.png" width="1216" height="969" loading="lazy" alt="删除世界前的确认提示"></button></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="journey" id="restore-journey" aria-labelledby="journey-title" data-phase="0">
+    <div class="journey-track" id="journeyTrack">
+      <div class="journey-pin" id="journeyPin">
+        <div class="wrap journey-layout">
+          <header class="journey-head">
+            <div>
+              <p class="eyebrow">恢复流程 · 一步一步来</p>
+              <h2 id="journey-title">回退，每一步都稳。</h2>
+              <p class="sub">覆盖原世界时，旧存档不会直接丢掉。</p>
+            </div>
+            <p class="journey-hint"><span class="scroll-wheel" aria-hidden="true"></span><span id="journeyHintText">向下滚动，逐步查看</span></p>
+          </header>
+
+          <div class="journey-stage">
+            <div class="journey-story" id="journeyStory">
+              <div class="step-counter" aria-hidden="true">
+                <span class="step-number" id="stepNumber">01</span>
+                <span class="step-total">/ 05</span>
+              </div>
+              <div class="step-copy" id="stepCopy">
+                <p class="step-label" id="stepLabel">第 1 步 · 准备</p>
+                <h3 class="step-title" id="stepTitle">临时解压</h3>
+                <p class="step-text" id="stepText">快照先安放到独立的临时目录。此时原世界完全不动，任何异常都还有退路。</p>
+                <p class="step-note"><span id="stepNote">原世界保持不动</span></p>
+              </div>
+            </div>
+
+            <div class="journey-scene" id="journeyScene" aria-hidden="true">
+              <div class="scene-glow"></div>
+              <div class="scene-window">
+                <div class="scene-bar">
+                  <span class="scene-traffic"><i></i><i></i><i></i></span>
+                  <strong>恢复快照</strong>
+                  <span class="scene-local">纯本地</span>
+                </div>
+                <div class="scene-body">
+                  <div class="scene-topline">
+                    <span class="scene-signal"><i></i><span id="sceneStatus">正在解压到临时目录</span></span>
+                    <span>只在本机处理</span>
+                  </div>
+                  <div class="scene-canvas">
+                    <div class="scene-plate world-plate">
+                      <div class="plate-head">
+                        <span class="file-glyph"></span>
+                        <span class="plate-tag backed" id="backupTag">已留底</span>
+                      </div>
+                      <strong>地图1</strong>
+                      <small id="worldState">使用中 · 原世界未改动</small>
+                    </div>
+                    <span class="scene-bridge"></span>
+                    <div class="scene-plate snapshot-plate">
+                      <div class="plate-head">
+                        <span class="file-glyph snapshot-glyph"></span>
+                        <span class="plate-tag">快照</span>
+                      </div>
+                      <strong>今天 00:41</strong>
+                      <small id="snapshotState">等待核对</small>
+                      <span class="scan-beam"></span>
+                    </div>
+                  </div>
+                  <div class="trash-dock">
+                    <span class="trash-shape"></span>
+                    <div>
+                      <strong>回收站</strong>
+                      <small id="trashState">等待收纳旧档</small>
+                    </div>
+                    <span class="trash-count" id="trashCount">0 项</span>
+                    <span class="trash-old" id="trashOld">旧档 · 恢复前</span>
+                  </div>
+                  <div class="scene-meter"><span id="sceneMeter"></span></div>
+                </div>
+              </div>
+              <div class="scene-check">
+                <span class="check-halo"></span>
+                <div class="check-disc">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path class="check-path" pathLength="1" d="M6 12.5l4.2 4.2L18.5 8.3"></path></svg>
+                </div>
+                <strong>回退完成</strong>
+                <small>世界已恢复，旧档已安全收纳</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="journey-controls">
+            <div class="journey-rail-wrap">
+              <div class="rail-line" aria-hidden="true"><span id="railFill"></span></div>
+              <ol class="journey-rail" id="journeyRail" aria-label="恢复步骤">
+                <li><button type="button" data-step="0" class="is-active" aria-current="step"><span class="rail-dot">01</span><span class="rail-name">临时解压</span></button></li>
+                <li><button type="button" data-step="1"><span class="rail-dot">02</span><span class="rail-name">核对文件</span></button></li>
+                <li><button type="button" data-step="2"><span class="rail-dot">03</span><span class="rail-name">当前留底</span></button></li>
+                <li><button type="button" data-step="3"><span class="rail-dot">04</span><span class="rail-name">换入快照</span></button></li>
+                <li><button type="button" data-step="4"><span class="rail-dot">05</span><span class="rail-name">旧档归入回收站</span></button></li>
+              </ol>
+            </div>
+            <p class="journey-next" id="journeyNext" role="status" aria-live="polite"><span id="journeyNextText">继续滚动</span><i class="next-arrow" aria-hidden="true"></i></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt themes">
+    <div class="wrap">
+      <div class="head" data-reveal>
+        <h2>深浅随心。</h2>
+        <p class="sub">一键切换，下次打开依旧。</p>
+        <div class="seg" id="seg" role="group" aria-label="界面主题预览"><span></span><button type="button" aria-pressed="true">深色</button><button type="button" aria-pressed="false">浅色</button></div>
+      </div>
+      <div data-reveal data-delay="1">
+        <button class="shot" type="button" id="themeShot" aria-label="放大当前主题截图">
+          <img src="img/main.png" loading="lazy" alt="深色主题界面">
+          <img src="img/light-theme.png" loading="lazy" class="hide" alt="浅色主题界面">
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="head" data-reveal>
+        <h2>细节，替你想着。</h2>
+      </div>
+      <div class="bento">
+        <div class="card" data-reveal><h3>没变化，不重复</h3><p class="small">自动备份只在存档变动后进行。</p></div>
+        <div class="card" data-reveal data-delay="1"><h3>游戏开着，拦一下</h3><p class="small">检测到基岩版运行时，阻止恢复。</p></div>
+        <div class="card" data-reveal data-delay="2"><h3>安静待在托盘</h3><p class="small">收起窗口，备份照常。</p></div>
+        <div class="card" data-reveal><h3>U 盘没插，不硬写</h3><p class="small">仓库不在时，跳过并提示。</p></div>
+        <div class="card" data-reveal data-delay="1"><h3>批量整理</h3><p class="small">多选删除，清理重复副本。</p></div>
+        <div class="card" data-reveal data-delay="2"><h3>只开一个</h3><p class="small">再次双击，唤回已有窗口。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="head" data-reveal><h2>你的世界，在你手里。</h2></div>
+      <div class="trio">
+        <div data-reveal><h3>不联网</h3><p>没有上传，断网照用。</p></div>
+        <div data-reveal data-delay="1"><h3>不注册</h3><p>打开即用，无需账号。</p></div>
+        <div data-reveal data-delay="2"><h3>不锁定</h3><p>zip 加清单，随时解压。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="versions">
+    <div class="wrap">
+      <div class="head" data-reveal>
+        <h2>支持版本</h2>
+        <p class="sub">启动时自动寻找存档目录，也可手动指定。</p>
+      </div>
+      <ul class="pills" data-reveal data-delay="1"><li>网易版 PC</li><li>网易版 PE 目录</li><li>国际基岩版</li></ul>
+      <p class="footnote">Java 版暂时还不能备份，请先用其他方式保存。</p>
+      <div class="fold" data-reveal>
+        <button type="button" aria-expanded="false">查看存档目录</button>
+        <div class="body"><div><div class="in-pad">
+          <p>网易版 PC<br><code>%APPDATA%\MinecraftPC_Netease_PB\minecraftWorlds</code></p>
+          <p>网易版 PE<br><code>%APPDATA%\MinecraftPE_Netease\minecraftWorlds</code></p>
+          <p>国际基岩版（新版）<br><code>%APPDATA%\Minecraft Bedrock\Users\*\games\com.mojang\minecraftWorlds</code></p>
+          <p>国际基岩版（旧版 UWP）<br><code>%LOCALAPPDATA%\Packages\Microsoft.MinecraftUWP_8wekyb3d8bbwe\LocalState\games\com.mojang\minecraftWorlds</code></p>
+        </div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt" id="faq">
+    <div class="wrap">
+      <div class="head" data-reveal><h2>常见问题</h2></div>
+      <div class="fold" data-reveal><button type="button" aria-expanded="false">游戏开着能备份吗？</button><div class="body"><div><div class="in-pad">能。备份的是已写入硬盘的内容，可能比画面落后几十秒。重要节点请退出游戏后手动备份。</div></div></div></div>
+      <div class="fold" data-reveal><button type="button" aria-expanded="false">导入后游戏里看不到世界？</button><div class="body"><div><div class="in-pad">网易客户端只显示它登记过的世界。先在游戏里建一个空世界并完全退出，再用「覆盖指定世界」写入。</div></div></div></div>
+      <div class="fold" data-reveal><button type="button" aria-expanded="false">恢复后进度不对怎么办？</button><div class="body"><div><div class="in-pad">在时间线上选「恢复前」那一份，换回恢复之前的状态。</div></div></div></div>
+      <div class="fold" data-reveal><button type="button" aria-expanded="false">下载或安装时被拦住了？</button><div class="body"><div><div class="in-pad">安装包没有数字签名。浏览器里点下载记录旁的「⋯」选「保留」；Windows 弹窗里点「更多信息」再点「仍要运行」。运行前可核对指纹是否与 Release 页面一致：
+        <pre>Get-FileHash "MCVault-v1.0.2-win64-setup.exe" -Algorithm SHA256</pre></div></div></div></div>
+    </div>
+  </section>
+
+  <section class="community" id="community">
+    <div class="wrap">
+      <div class="community-card" data-reveal>
+        <div class="community-copy">
+          <p class="eyebrow">一起守护每一个世界</p>
+          <h2>遇到问题？来群里聊聊。</h2>
+          <p class="sub">使用反馈、版本更新、存档备份经验，欢迎来这里交流。</p>
+        </div>
+        <div class="qq-panel">
+          <span class="qq-label">QQ 交流群</span>
+          <strong class="qq-number">657877170</strong>
+          <button class="btn main" id="copyQQ" type="button" data-qq="657877170">复制群号</button>
+          <p class="qq-tip">复制后，在 QQ 中搜索群号加入</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="final" id="download">
+    <div class="wrap" data-reveal>
+      <img src="img/icon.png" alt="">
+      <h2>现在，给世界留个底。</h2>
+      <p class="sub">免费。开源。数据留在本地。</p>
+      <div class="actions">
+        <a class="btn main" href="https://github.com/X14nYuuu/MCVault/releases/latest" target="_blank" rel="noopener">下载 Windows 版</a>
+        <a class="btn" href="https://github.com/X14nYuuu/MCVault" target="_blank" rel="noopener">从源码运行</a>
+      </div>
+      <p class="fine">安装版约 26 MB，免安装版约 36 MB</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>方块云匣 MCVault，作者 <a href="https://github.com/X14nYuuu" target="_blank" rel="noopener">X14nYuuu</a></p>
+    <p class="footer-qq">QQ 交流群：<a href="#community">657877170</a></p>
+    <p>“Minecraft”“我的世界”是 Mojang / 网易的商标，本项目与它们没有隶属关系。</p>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var EASE = "cubic-bezier(.2,.8,.2,1)";
+
+  // 首屏打字机
+  var words = ["随时能回滚的", "免费的", "纯本地运行的", "开源的", "会自动备份的", "能导出带走的", "删错能找回的"];
+  var box = document.getElementById("typed");
+  if (!calm) {
+    var index = 0;
+    var type = function () {
+      box.textContent = "";
+      var chars = Array.from(words[index]).map(function (c) {
+        var s = document.createElement("span");
+        s.className = "ch";
+        s.textContent = c;
+        box.appendChild(s);
+        return s;
+      });
+      var step = 700 / chars.length;
+      chars.forEach(function (s, i) {
+        setTimeout(function () { s.style.width = s.scrollWidth + "px"; s.classList.add("on"); }, i * step);
+      });
+      setTimeout(function () { erase(chars); }, 2400);
+    };
+    var erase = function (chars) {
+      var step = 700 / chars.length;
+      chars.slice().reverse().forEach(function (s, i) {
+        setTimeout(function () { s.classList.add("off"); }, i * step);
+      });
+      setTimeout(function () { index = (index + 1) % words.length; type(); }, 980);
+    };
+    type();
+    window.addEventListener("resize", function () {
+      box.querySelectorAll(".ch.on").forEach(function (s) { s.style.width = "auto"; });
+    });
+  }
+
+  // 滚动时从模糊中浮现；只处理首屏以下的元素
+  if (!calm && "IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        e.target.classList.add("in");
+        io.unobserve(e.target);
+        // 动画结束后撤掉类名，避免残留的 filter 影响悬停和清晰度
+        var wait = 1000 + parseFloat(e.target.style.getPropertyValue("--d") || 0) * 1000;
+        setTimeout(function () { e.target.classList.remove("reveal", "in"); }, wait);
+      });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    document.querySelectorAll("[data-reveal]").forEach(function (el) {
+      if (el.getBoundingClientRect().top < window.innerHeight) return;
+      el.style.setProperty("--d", (el.dataset.delay || 0) * 0.1 + "s");
+      el.classList.add("reveal");
+      io.observe(el);
+    });
+  }
+
+  // 主截图随滚动由倾斜到摆正
+  var tilt = document.getElementById("tilt");
+  if (!calm) {
+    var queued = false;
+    var apply = function () {
+      queued = false;
+      var p = Math.min(1, Math.max(0, window.scrollY / (window.innerHeight * 0.55)));
+      tilt.style.transform = "rotateX(" + (1 - p) * 14 + "deg) scale(" + (0.95 + 0.05 * p) + ")";
+    };
+    window.addEventListener("scroll", function () {
+      if (!queued) { queued = true; requestAnimationFrame(apply); }
+    }, { passive: true });
+    apply();
+  }
+
+  // 深浅主题预览
+  var seg = document.getElementById("seg");
+  var segButtons = seg.querySelectorAll("button");
+  var themeImgs = document.querySelectorAll("#themeShot img");
+  segButtons.forEach(function (b, i) {
+    b.addEventListener("click", function () {
+      seg.classList.toggle("right", i === 1);
+      segButtons.forEach(function (x, j) { x.setAttribute("aria-pressed", String(i === j)); });
+      themeImgs.forEach(function (img, j) { img.classList.toggle("hide", i !== j); });
+    });
+  });
+
+  // 折叠内容
+  document.querySelectorAll(".fold > button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      b.setAttribute("aria-expanded", String(b.getAttribute("aria-expanded") !== "true"));
+    });
+  });
+
+  // 回退流程：sticky 舞台 + 双向滚动状态机
+  var journey = document.getElementById("restore-journey");
+  if (journey) {
+    var journeyTrack = document.getElementById("journeyTrack");
+    var journeyPin = document.getElementById("journeyPin");
+    var stepNumber = document.getElementById("stepNumber");
+    var stepLabel = document.getElementById("stepLabel");
+    var stepTitle = document.getElementById("stepTitle");
+    var stepText = document.getElementById("stepText");
+    var stepNote = document.getElementById("stepNote");
+    var stepCopy = document.getElementById("stepCopy");
+    var journeyStory = document.getElementById("journeyStory");
+    var sceneStatus = document.getElementById("sceneStatus");
+    var worldState = document.getElementById("worldState");
+    var snapshotState = document.getElementById("snapshotState");
+    var trashState = document.getElementById("trashState");
+    var trashCount = document.getElementById("trashCount");
+    var sceneMeter = document.getElementById("sceneMeter");
+    var railFill = document.getElementById("railFill");
+    var railButtons = Array.prototype.slice.call(document.querySelectorAll("#journeyRail button"));
+    var journeyNextText = document.getElementById("journeyNextText");
+    var journeyHintText = document.getElementById("journeyHintText");
+
+    var steps = [
+      {
+        label: "第 1 步 · 准备",
+        title: "临时解压",
+        text: "快照先安放到独立的临时目录。此时原世界完全不动，任何异常都还有退路。",
+        note: "原世界保持不动",
+        scene: "正在解压到临时目录",
+        world: "使用中 · 原世界未改动",
+        snapshot: "等待核对",
+        trash: "等待收纳旧档",
+        count: "0 项",
+        meter: 16
+      },
+      {
+        label: "第 2 步 · 核验",
+        title: "核对文件",
+        text: "清单、目录结构与文件大小逐项比对，确认这是一份完整、可用的快照。",
+        note: "完整性检查通过",
+        scene: "正在核对文件清单",
+        world: "使用中 · 原世界未改动",
+        snapshot: "逐项核验中",
+        trash: "等待收纳旧档",
+        count: "0 项",
+        meter: 36
+      },
+      {
+        label: "第 3 步 · 留底",
+        title: "当前留底",
+        text: "在替换之前，先给眼前的世界留一份底。哪怕恢复错了，也能原路返回。",
+        note: "已创建恢复前快照",
+        scene: "已为当前世界留底",
+        world: "已留底 · 可随时回退",
+        snapshot: "核验完成",
+        trash: "等待收纳旧档",
+        count: "0 项",
+        meter: 58
+      },
+      {
+        label: "第 4 步 · 换入",
+        title: "换入快照",
+        text: "校验完成后才换入文件，一步一步替换，不会留下半新半旧的世界。",
+        note: "原子换入 · 中途可回滚",
+        scene: "正在换入快照",
+        world: "替换中 · 马上完成",
+        snapshot: "正在换入",
+        trash: "等待收纳旧档",
+        count: "0 项",
+        meter: 82
+      },
+      {
+        label: "第 5 步 · 收纳",
+        title: "旧档归入回收站",
+        text: "被替换下来的旧存档没有消失，它已完整收进回收站，随时可以找回。",
+        note: "旧档可随时找回",
+        scene: "旧档已完整收纳",
+        world: "已恢复 · 可以进入",
+        snapshot: "已完成",
+        trash: "旧档 · 恢复前",
+        count: "1 项",
+        meter: 100
+      }
+    ];
+
+    var activePhase = -1;
+    var shownStep = -1;
+    var storyAnimations = [];
+    var journeyQueued = false;
+
+    var renderStep = function (index, direction, immediate) {
+      var data = steps[index];
+      stepNumber.textContent = String(index + 1).padStart(2, "0");
+      stepLabel.textContent = data.label;
+      stepTitle.textContent = data.title;
+      stepText.textContent = data.text;
+      stepNote.textContent = data.note;
+      sceneStatus.textContent = data.scene;
+      worldState.textContent = data.world;
+      snapshotState.textContent = data.snapshot;
+      trashState.textContent = data.trash;
+      trashCount.textContent = data.count;
+      sceneMeter.style.width = data.meter + "%";
+
+      railButtons.forEach(function (button, buttonIndex) {
+        var active = buttonIndex === index;
+        button.classList.toggle("is-active", active);
+        button.classList.toggle("is-past", buttonIndex < index);
+        if (active) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+      });
+      railFill.style.width = (index / (steps.length - 1)) * 100 + "%";
+
+      if (!immediate && !calm) {
+        storyAnimations.forEach(function (animation) { animation.cancel(); });
+        var entry = direction > 0 ? 16 : -16;
+        var panelAnimation = stepCopy.animate([
+          { opacity: 0, transform: "translate3d(0," + entry + "px,0)", filter: "blur(6px)" },
+          { opacity: 1, transform: "translate3d(0,0,0)", filter: "blur(0)" }
+        ], { duration: 440, easing: EASE });
+        var numberAnimation = stepNumber.animate([
+          { opacity: .35, transform: "translate3d(0," + (entry * .55) + "px,0)" },
+          { opacity: 1, transform: "translate3d(0,0,0)" }
+        ], { duration: 520, easing: EASE });
+        storyAnimations = [panelAnimation, numberAnimation];
+      }
+      shownStep = index;
+    };
+
+    var applyPhase = function (phase, immediate) {
+      if (phase === activePhase) return;
+      var direction = activePhase < 0 ? 1 : (phase > activePhase ? 1 : -1);
+      var isDone = phase === 5;
+      var stepIndex = Math.min(phase, 4);
+      activePhase = phase;
+      journey.dataset.phase = String(phase);
+      journey.classList.toggle("is-done", isDone);
+
+      if (stepIndex !== shownStep) renderStep(stepIndex, direction, immediate);
+
+      if (isDone) {
+        journeyNextText.textContent = "回退完成 · 向上滚动回看";
+        journeyHintText.textContent = "流程已完成";
+      } else if (stepIndex === 4) {
+        journeyNextText.textContent = "再滑一下，确认完成";
+        journeyHintText.textContent = "向下滚动，逐步查看";
+      } else {
+        journeyNextText.textContent = "继续滚动";
+        journeyHintText.textContent = "向下滚动，逐步查看";
+      }
+    };
+
+    var getPhase = function (progress) {
+      var raw = Math.min(5, Math.floor(progress * 6 + 0.000001));
+      if (activePhase >= 0 && raw !== activePhase) {
+        var boundary = raw > activePhase ? (activePhase + 1) / 6 : activePhase / 6;
+        if (Math.abs(progress - boundary) < 0.012) return activePhase;
+      }
+      return raw;
+    };
+
+    var updateJourney = function () {
+      var travel = journeyTrack.offsetHeight - journeyPin.offsetHeight;
+      if (travel <= 0) return;
+      var progress = Math.min(1, Math.max(0, -journeyTrack.getBoundingClientRect().top / travel));
+      journey.style.setProperty("--journey-progress", progress.toFixed(4));
+      applyPhase(getPhase(progress), activePhase < 0);
+    };
+
+    var requestJourneyUpdate = function () {
+      if (journeyQueued) return;
+      journeyQueued = true;
+      requestAnimationFrame(function () {
+        journeyQueued = false;
+        updateJourney();
+      });
+    };
+
+    railButtons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        var index = Number(button.dataset.step);
+        var travel = journeyTrack.offsetHeight - journeyPin.offsetHeight;
+        var trackTop = window.scrollY + journeyTrack.getBoundingClientRect().top;
+        var progress = (index + 0.5) / 6;
+        window.scrollTo({
+          top: trackTop + travel * progress,
+          behavior: calm ? "auto" : "smooth"
+        });
+      });
+    });
+
+    window.addEventListener("scroll", requestJourneyUpdate, { passive: true });
+    window.addEventListener("resize", requestJourneyUpdate);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(requestJourneyUpdate);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { updateJourney(); });
+    });
+  }
+
+  // QQ 群号复制；本地打开网页时使用兼容方案
+  var copyButton = document.getElementById("copyQQ");
+  var toast = document.getElementById("toast");
+  var toastTimer;
+  var buttonTimer;
+  var showToast = function (message) {
+    clearTimeout(toastTimer);
+    toast.textContent = message;
+    toast.classList.add("show");
+    toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 3200);
+  };
+  var copyDone = function () {
+    clearTimeout(buttonTimer);
+    copyButton.textContent = "群号已复制";
+    showToast("群号 657877170 已复制，去 QQ 搜索加入吧");
+    buttonTimer = setTimeout(function () { copyButton.textContent = "复制群号"; }, 2600);
+  };
+  var legacyCopy = function () {
+    var field = document.createElement("textarea");
+    field.value = copyButton.dataset.qq;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.opacity = "0";
+    document.body.appendChild(field);
+    field.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    field.remove();
+    if (ok) copyDone();
+    else showToast("请手动复制群号：657877170");
+  };
+  copyButton.addEventListener("click", function () {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(copyButton.dataset.qq).then(copyDone).catch(legacyCopy);
+    } else {
+      legacyCopy();
+    }
+  });
+
+  // 看大图：从原位置平滑放大，关闭时缩回原位
+  function openViewer(shot) {
+    var source = shot.querySelector("img:not(.hide)");
+    var ratio = source.naturalWidth / source.naturalHeight || 1.6;
+    var view = document.createElement("div");
+    view.className = "viewer";
+    view.setAttribute("role", "dialog");
+    view.setAttribute("aria-modal", "true");
+    view.setAttribute("aria-label", source.alt);
+    view.innerHTML = '<div class="veil"></div><img alt=""><button type="button" aria-label="关闭">×</button>';
+    var veil = view.firstChild, img = view.children[1], close = view.children[2];
+    img.src = source.src;
+    img.alt = source.alt;
+
+    var place = function () {
+      var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+      var w = Math.min(vw - 32, (vh - 96) * ratio, source.naturalWidth * 1.5);
+      var h = w / ratio;
+      img.style.width = w + "px";
+      img.style.height = h + "px";
+      img.style.left = (vw - w) / 2 + "px";
+      img.style.top = (vh - h) / 2 + "px";
+    };
+    var fromThumb = function () {
+      var a = shot.getBoundingClientRect();
+      var left = parseFloat(img.style.left), top = parseFloat(img.style.top), w = parseFloat(img.style.width);
+      return "translate(" + (a.left - left) + "px," + (a.top - top) + "px) scale(" + a.width / w + ")";
+    };
+
+    document.body.appendChild(view);
+    place();
+    var time = calm ? 0 : 520;
+    var start = fromThumb();
+    shot.style.visibility = "hidden";
+    img.animate([{ transform: start }, { transform: "none" }], { duration: time, easing: EASE });
+    veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time, easing: "ease" });
+    close.animate([{ opacity: 0 }, { opacity: 1 }], { duration: time });
+    close.focus({ preventScroll: true });
+
+    var closing = false;
+    var done = function () {
+      if (closing) return;
+      closing = true;
+      var end = fromThumb();
+      var t = calm ? 0 : 400;
+      veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: t, fill: "forwards" });
+      close.animate([{ opacity: 1 }, { opacity: 0 }], { duration: t, fill: "forwards" });
+      img.animate([{ transform: "none" }, { transform: end }], { duration: t, easing: EASE, fill: "forwards" }).onfinish = function () {
+        shot.style.visibility = "";
+        view.remove();
+        shot.focus({ preventScroll: true });
+        window.removeEventListener("keydown", key);
+        window.removeEventListener("resize", place);
+      };
+    };
+    var key = function (e) {
+      if (e.key === "Escape") done();
+      if (e.key === "Tab") { e.preventDefault(); close.focus(); }
+    };
+    view.addEventListener("click", done);
+    view.addEventListener("wheel", function (e) { e.preventDefault(); done(); }, { passive: false });
+    window.addEventListener("keydown", key);
+    window.addEventListener("resize", place);
+  }
+  document.querySelectorAll(".shot").forEach(function (shot) {
+    shot.addEventListener("click", function () { openViewer(shot); });
+  });
+})();
+</script>
+</body>
+</html>
