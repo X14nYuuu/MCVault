@@ -679,6 +679,71 @@ def t_render():
     return "渲染截图成功"
 
 
+def t_wake_repaint():
+    """睡眠唤醒重绘过滤器：收到唤醒/显示器变化消息时，所有 widget 被强制重绘。
+
+    对应真实故障：程序挂托盘跨睡眠，恢复后对话框重绘失效 → 内容区全白。
+    过滤器挂在 main.install_wake_repaint，这里伪造 Windows 消息直接调用它。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    import main as entry
+    from PySide6.QtWidgets import QWidget
+
+    probe = QWidget()
+    probe.n = 0
+    probe.original_update = probe.update
+    probe.original_repaint = probe.repaint
+
+    def counted_update(*a, **k):
+        probe.n += 1
+        return probe.original_update(*a, **k)
+
+    def counted_repaint(*a, **k):
+        probe.n += 1
+        return probe.original_repaint(*a, **k)
+
+    probe.update = counted_update
+    probe.repaint = counted_repaint
+
+    # 借 main.install_wake_repaint 装真过滤器，伪造 Windows 消息直接调用
+    entry.install_wake_repaint(APP)
+    f = getattr(APP, "_wake_repaint_filter", None)
+    assert f is not None, "wake repaint 过滤器没装上"
+
+    msg = wintypes.MSG()
+    msg.message = 0x007E                       # WM_DISPLAYCHANGE
+    msg.wParam = 0
+    addr = ctypes.addressof(msg)
+    r = f.nativeEventFilter(b"windows_generic_MSG", addr)
+    assert r in ((False, 0), False, None), f"非目标消息应放行，返回 {r!r}"
+    assert probe.n >= 2, f"WM_DISPLAYCHANGE 后没重绘（update+repaint 计数 {probe.n}）"
+
+    probe.n = 0
+    msg.message = 0x0218                       # WM_POWERBROADCAST
+    msg.wParam = 0x0012                        # PBT_APMRESUMEAUTOMATIC
+    f.nativeEventFilter(b"windows_generic_MSG", addr)
+    assert probe.n >= 2, f"唤醒消息后没重绘（计数 {probe.n}）"
+
+    probe.n = 0
+    msg.message = 0x0218
+    msg.wParam = 0x0002                        # PBT_APMSUSPEND —— 进入睡眠，不该刷
+    f.nativeEventFilter(b"windows_generic_MSG", addr)
+    assert probe.n == 0, f"睡眠消息也触发了重绘（计数 {probe.n}）"
+
+    probe.n = 0
+    msg.message = 0x0200                       # WM_MOUSEMOVE，普通消息不刷
+    f.nativeEventFilter(b"windows_generic_MSG", addr)
+    assert probe.n == 0, f"普通消息触发了重绘（计数 {probe.n}）"
+
+    probe.update = probe.original_update
+    probe.repaint = probe.original_repaint
+    probe.deleteLater()
+    APP.processEvents()
+    return "唤醒/显示器变化 → 全量重绘；睡眠与普通消息不误触"
+
+
 step("启动主窗口", t_boot)
 step("选中世界 → 右侧时间线", t_select_world)
 step("存档库 / 备份库切换", t_switch_lib)
@@ -696,6 +761,7 @@ step("自动备份按世界名兜底（界面链路）", t_auto_name_ui)
 step("孤儿弹层清理", t_popup_guard_ui)
 step("反馈窗口与设置入口", t_feedback_ui)
 step("更新设置与更新完成弹窗", t_update_ui)
+step("睡眠唤醒重绘过滤器", t_wake_repaint)
 step("离屏渲染", t_render)
 
 ok = sum(1 for r in RESULTS if r[0])

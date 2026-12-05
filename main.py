@@ -251,6 +251,44 @@ def install_translator(app) -> bool:
     return False
 
 
+def install_wake_repaint(app) -> None:
+    """睡眠唤醒 / 显示器变化后强制重绘所有窗口。
+
+    实测场景：程序长期挂托盘跨了一次睡眠，恢复后主窗口内容还在（DWM 保留
+    旧帧），但对话框被点击置前需要真重绘时画不出来 —— 用户看到的就是
+    「标题栏正常、内容区全白」。收到系统唤醒或显示模式变化的消息时把所有
+    widget 强制刷一遍，从源头避免白屏。
+    """
+    try:
+        from PySide6.QtCore import QAbstractNativeEventFilter
+
+        WM_DISPLAYCHANGE = 0x007E      # 显示分辨率 / 显示器集合变了
+        WM_POWERBROADCAST = 0x0218     # 电源事件（睡眠 / 唤醒）
+        PBT_RESUMES = {0x0007, 0x0012} # APMRESUMESUSPEND / APMRESUMEAUTOMATIC
+
+        class _WakeRepaint(QAbstractNativeEventFilter):
+            def nativeEventFilter(self, etype, message):
+                try:
+                    if etype == b"windows_generic_MSG":
+                        msg = wintypes.MSG.from_address(int(message))
+                        hit = msg.message == WM_DISPLAYCHANGE or (
+                            msg.message == WM_POWERBROADCAST
+                            and int(msg.wParam) in PBT_RESUMES)
+                        if hit:
+                            for wgt in app.allWidgets():
+                                wgt.update()
+                                wgt.repaint()
+                except Exception:
+                    pass
+                return False, 0
+
+        f = _WakeRepaint()
+        app.installNativeEventFilter(f)
+        app._wake_repaint_filter = f          # 保住引用，别被 GC 掉
+    except Exception:
+        pass
+
+
 def main() -> int:
     global _MAIN_WINDOW
 
@@ -292,6 +330,7 @@ def main() -> int:
             pass
 
     install_translator(app)
+    install_wake_repaint(app)
     icon = os.path.join(paths.app_dir(), "app_icon.ico")
     if os.path.isfile(icon):
         app.setWindowIcon(QIcon(icon))
