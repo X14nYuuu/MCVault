@@ -415,6 +415,22 @@ class UpdateCheckWorker(QThread):
             self.failed.emit(f"未知错误：{exc}")
 
 
+class FetchNotesWorker(QThread):
+    """手动覆盖安装后本地没有更新说明，去 GitHub 拉这一版的 Release 正文。
+
+    失败返回空串（弹窗显示占位文案），不失败不报错 —— 拿不到就算了。
+    """
+    done = Signal(str)
+
+    def __init__(self, version: str, parent=None):
+        super().__init__(parent)
+        self._version = version
+
+    def run(self):
+        from . import updater
+        self.done.emit(updater.fetch_notes_for(self._version))
+
+
 class UpdateDownloadWorker(QThread):
     progress = Signal(int, int)
     done = Signal(str)

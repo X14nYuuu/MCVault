@@ -59,6 +59,27 @@ def is_newer(latest: str, current: str) -> bool:
 
 
 # ---------------------------------------------------------------- 检查
+def fetch_notes_for(version: str, timeout: int = 6) -> str:
+    """拉指定版本的 Release 正文（手动覆盖安装后本地没有更新记录，补一注）。
+
+    只在"版本号变了但没本地说明"时调用。失败返回空串 —— 弹窗显示占位文案，
+    绝不能因为这个把启动流程卡死。
+    """
+    import urllib.request
+
+    url = f"https://api.github.com/repos/{REPO}/releases/tags/v{version}"
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": UA,
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read())
+        return str(data.get("body") or "")
+    except Exception:                                    # noqa: BLE001
+        return ""
+
+
 def fetch_latest(current: str, timeout: int = 8) -> UpdateInfo | None:
     """有新版返回 UpdateInfo，已是最新返回 None；网络问题抛 UpdateError。"""
     import urllib.request

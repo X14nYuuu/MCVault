@@ -669,6 +669,74 @@ def t_update_ui():
     return "设置里有版本/开关/检查按钮，更新完成弹窗可构建"
 
 
+def t_update_done_scenarios():
+    """更新完成弹窗的三条路：自动更新记录 / 手动覆盖安装 / 没有更新不弹。
+
+    无论哪条路，弹完（或没得弹）都要把 last_run_version 刷成当前版本，
+    保证"每次版本更新后重新打开只弹一次"。
+    """
+    from PySide6.QtCore import QTimer
+
+    from app import paths, updater
+    from app.main_window import UpdateNotesDialog
+
+    state = os.path.join(BASE, "update_state_test.json")
+    os.environ["CUBEVAULT_UPDATE_STATE"] = state
+    try:
+        captured = {}
+
+        def grab_modal():
+            m = APP.activeModalWidget()
+            captured["modal"] = m
+            if m is not None:
+                m.close()                      # 让 exec() 返回
+
+        def run_with_closer(fn, delay=800):
+            QTimer.singleShot(delay, grab_modal)
+            fn()                               # 内部 exec() 阻塞，靠上面的 close 解开
+
+        # 场景 1：自动更新 —— 本地有状态记录，说明直接可弹，不联网
+        with open(state, "w", encoding="utf-8") as f:
+            json.dump({"target": paths.APP_VERSION,
+                       "notes": "## v\n- 修了睡眠白屏\n- 更新更抗断",
+                       "page": "https://example.com"}, f, ensure_ascii=False)
+        win.cfg.pop("last_run_version", None)
+        run_with_closer(win._maybe_show_update_done)
+        m = captured["modal"]
+        assert isinstance(m, UpdateNotesDialog), "自动更新后没弹更新完成窗"
+        texts = " ".join(lb.text() for lb in m.findChildren(QLabel))
+        assert f"已更新到 v{paths.APP_VERSION}" in texts, texts
+        assert "睡眠白屏" in m.body.toPlainText()
+        assert not os.path.exists(state), "状态文件没被清掉，会反复弹"
+        assert win.cfg.get("last_run_version") == paths.APP_VERSION
+
+        # 场景 2：手动覆盖安装 —— 无本地记录，版本号变了就弹，说明后台拉取后回填
+        if os.path.exists(state):
+            os.remove(state)
+        win.cfg["last_run_version"] = "1.0.0"
+        real_fetch = updater.fetch_notes_for
+        updater.fetch_notes_for = lambda v, timeout=6: "## v\n- 手动安装也弹更新内容"
+        try:
+            run_with_closer(win._maybe_show_update_done, delay=1200)
+        finally:
+            updater.fetch_notes_for = real_fetch
+        m = captured["modal"]
+        assert isinstance(m, UpdateNotesDialog), "手动覆盖安装后没弹"
+        assert "手动安装也弹更新内容" in m.body.toPlainText(), "说明没回填"
+        assert win.cfg.get("last_run_version") == paths.APP_VERSION
+
+        # 场景 3：版本没变 —— 不弹，也不写任何东西
+        if os.path.exists(state):
+            os.remove(state)
+        captured.clear()
+        win._maybe_show_update_done()          # 直接返回，不该有模态
+        assert APP.activeModalWidget() is None, "没有更新也弹了"
+        assert not os.path.exists(state)
+        return "自动更新/手动覆盖安装都弹且只弹一次；版本没变不弹"
+    finally:
+        os.environ.pop("CUBEVAULT_UPDATE_STATE", None)
+
+
 def t_render():
     win.grab().save(os.path.join(BASE, "shot_save.png"))
     win._switch_view("lib")
@@ -762,6 +830,7 @@ step("孤儿弹层清理", t_popup_guard_ui)
 step("反馈窗口与设置入口", t_feedback_ui)
 step("更新设置与更新完成弹窗", t_update_ui)
 step("睡眠唤醒重绘过滤器", t_wake_repaint)
+step("更新完成弹窗三条路", t_update_done_scenarios)
 step("离屏渲染", t_render)
 
 ok = sum(1 for r in RESULTS if r[0])

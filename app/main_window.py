@@ -20,7 +20,8 @@ from . import config as cfgmod
 from . import drives, feedback, icon_art, paths, popup_guard, proc, store, updater
 from .theme import P, build_qss, current_theme, set_theme, SPIN_H
 from .workers import (BackupWorker, CheckWorker, CleanupWorker, ExportWorker,
-                      ImportWorker, RestoreWorker, UpdateCheckWorker, UpdateDownloadWorker)
+                      ImportWorker, RestoreWorker, UpdateCheckWorker, UpdateDownloadWorker,
+                      FetchNotesWorker)
 
 WM_WAKE = 0x8000 + 1  # WM_APP + 1
 
@@ -1567,6 +1568,7 @@ class UpdateNotesDialog(QDialog):
         body.setPlainText(notes or "（这一版没有附带更新说明）")
         body.setMinimumHeight(260)
         lay.addWidget(body, 1)
+        self.body = body
 
         row = QHBoxLayout()
         if page:
@@ -1579,6 +1581,12 @@ class UpdateNotesDialog(QDialog):
         b_ok.clicked.connect(self.accept)
         row.addWidget(b_ok)
         lay.addLayout(row)
+
+    def set_notes(self, md: str):
+        """后台拉到 Release 正文后回填（手动覆盖安装场景先弹窗、后填内容）。"""
+        from app import updater
+        self.body.setPlainText(
+            updater.notes_plain(md) or "（暂时拿不到更新说明，可到发布页看看）")
 
 
 def _open_url(url: str) -> bool:
@@ -4329,28 +4337,63 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ 自动更新
     def _maybe_show_update_done(self):
-        """上次是"下载完就退出让安装包接管"的，这次启动确认一下装没装上。"""
+        """更新装好后的第一次启动，弹「已更新到 vX」+ 改动内容。
+
+        两条路都能到这一步：
+        - 自动更新：下载完写了 update_state.json，这里读出说明直接弹
+        - 手动覆盖安装：没有本地记录，但 config.last_run_version 比当前旧
+          → 同样弹窗，说明从 GitHub 异步拉，拉到后回填
+        弹过或没有更新就把 last_run_version 刷成当前版本，保证只弹一次。
+        """
+        target = None
+        notes = None
+        page = ""
+
         st = updater.read_pending()
-        if not st:
+        if st:
+            updater.clear_pending()
+            t = str(st.get("target") or "")
+            if t and updater.parse_version(paths.APP_VERSION) >= updater.parse_version(t):
+                target = t
+                notes = str(st.get("notes") or "")
+                page = str(st.get("page") or "")
+            elif t:
+                QMessageBox.information(
+                    self, "上次更新没有装完",
+                    f"现在还是 v{paths.APP_VERSION}，目标版本 v{t} 没装上。\n\n"
+                    "通常是安装包被拦了（杀毒软件）或装到一半取消。可以再检查一次更新，"
+                    f"或者到发布页手动下载：\n{updater.RELEASES_PAGE}",
+                )
+                self._touch_last_run_version()
+                return
+
+        if target is None:
+            last = str(self.cfg.get("last_run_version") or "")
+            if last and updater.is_newer(paths.APP_VERSION, last):
+                target = paths.APP_VERSION          # 手动装的新版，说明待拉取
+                page = updater.RELEASES_PAGE
+
+        self._touch_last_run_version()
+        if target is None:
             return
-        updater.clear_pending()
-        target = str(st.get("target") or "")
-        if not target:
+
+        if notes is not None:
+            UpdateNotesDialog(target, updater.notes_plain(notes), page, self).exec()
             return
-        if updater.parse_version(paths.APP_VERSION) >= updater.parse_version(target):
-            UpdateNotesDialog(
-                target,
-                updater.notes_plain(str(st.get("notes") or "")),
-                str(st.get("page") or ""),
-                self,
-            ).exec()
-        else:
-            QMessageBox.information(
-                self, "上次更新没有装完",
-                f"现在还是 v{paths.APP_VERSION}，目标版本 v{target} 没装上。\n\n"
-                "通常是安装包被拦了（杀毒软件）或装到一半取消。可以再检查一次更新，"
-                f"或者到发布页手动下载：\n{updater.RELEASES_PAGE}",
-            )
+
+        dlg = UpdateNotesDialog(target, "正在获取更新说明…", page, self)
+        self._notes_fetch = FetchNotesWorker(target, self)
+        self._notes_fetch.done.connect(dlg.set_notes)   # 对话框关掉自动断连，不会调到已删对象
+        self._notes_fetch.start()
+        dlg.exec()
+
+    def _touch_last_run_version(self):
+        if self.cfg.get("last_run_version") != paths.APP_VERSION:
+            self.cfg["last_run_version"] = paths.APP_VERSION
+            try:
+                cfgmod.save(self.cfg)
+            except OSError:
+                pass
 
     def _maybe_auto_check_update(self):
         if not updater.can_self_update():
