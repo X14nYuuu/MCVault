@@ -98,42 +98,117 @@ def fetch_latest(current: str, timeout: int = 8) -> UpdateInfo | None:
 
 
 # ---------------------------------------------------------------- 下载
+# 国内直连 GitHub 附件经常被掐断。策略：官方线路带断点续传重试几次，
+# 不行再走镜像中转；SHA-256 校验在最后兜底，镜像内容被篡改也会被拒绝。
+MIRRORS = (
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+)
+
+
+def _candidate_urls(url: str) -> list[str]:
+    return [url, url, url] + [m + url for m in MIRRORS]
+
+
+class _Incomplete(Exception):
+    """服务器提前断开但断点有效 —— 内部信号，换线路续传。"""
+
+
+class _Cancelled(Exception):
+    """用户点了取消。"""
+
+
 def download(info: UpdateInfo, dest_dir: str, progress=None, cancel=None) -> str:
+    """下载安装包到 dest_dir，多线路 + 断点续传，返回最终文件路径。
+
+    .part 断点文件在"网络中断/下载不完整"时保留（下一轮从已下载字节续传），
+    在"校验不通过/用户取消"时删除。全部线路失败才抛 UpdateError。
+    """
     import urllib.request
 
     os.makedirs(dest_dir, exist_ok=True)
     path = os.path.join(dest_dir, f"方块云匣-{info.version}-setup.exe")
     part = path + ".part"
+
     h = hashlib.sha256()
     done = 0
-    try:
-        req = urllib.request.Request(info.url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=20) as resp, open(part, "wb") as f:
-            total = int(resp.headers.get("Content-Length") or info.size or 0)
-            while True:
-                if cancel and cancel():
-                    raise UpdateError("已取消")
-                chunk = resp.read(CHUNK)
-                if not chunk:
-                    break
-                f.write(chunk)
-                h.update(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(done, total or done)
-    except UpdateError:
-        _unlink(part)
-        raise
-    except Exception as exc:                             # noqa: BLE001
-        _unlink(part)
-        raise UpdateError(f"下载失败：{exc}") from exc
+    if os.path.isfile(part):                             # 恢复上次断点
+        done = os.path.getsize(part)
+        if info.size and done > info.size:               # 断点比文件还大，作废
+            _unlink(part)
+            done = 0
+        else:
+            with open(part, "rb") as f:
+                for blk in iter(lambda: f.read(CHUNK), b""):
+                    h.update(blk)
 
-    got = "sha256:" + h.hexdigest()
-    if got != info.digest:
-        _unlink(part)
-        raise UpdateError("安装包校验不通过，已丢弃（可能下载被截断）")
-    os.replace(part, path)
-    return path
+    candidates = _candidate_urls(info.url)
+    last_err: Exception | None = None
+    digest_bad = 0                                       # 连续校验失败说明内容稳定错误
+    for i, url in enumerate(candidates):
+        if cancel and cancel():
+            _unlink(part)
+            raise UpdateError("已取消")
+        headers = {"User-Agent": UA}
+        if done:
+            headers["Range"] = f"bytes={done}-"
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                status = getattr(resp, "status", 200) or 200
+                length = int(resp.headers.get("Content-Length") or 0)
+                if status == 206 and done:               # 续传被接受
+                    total = done + length
+                elif done:                               # 对端不支持 Range，从头下
+                    h = hashlib.sha256()
+                    done = 0
+                    _unlink(part)
+                    total = length or info.size or 0
+                else:
+                    total = length or info.size or 0
+                with open(part, "ab" if done else "wb") as f:
+                    while True:
+                        if cancel and cancel():
+                            raise _Cancelled()
+                        chunk = resp.read(CHUNK)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        h.update(chunk)
+                        done += len(chunk)
+                        if progress:
+                            progress(done, total or done)
+            if info.size and done < info.size:           # 连接提前结束
+                raise _Incomplete(f"服务器提前断开（{done}/{info.size} 字节）")
+            got = "sha256:" + h.hexdigest()
+            if got != info.digest:
+                h = hashlib.sha256()
+                done = 0
+                _unlink(part)
+                digest_bad += 1
+                if digest_bad >= 2:
+                    # 换了线路拿到的还是坏内容 —— 重试无意义，直接放弃
+                    raise UpdateError("安装包校验不通过（两条线路内容一致但哈希不符），已丢弃")
+                raise UpdateError("安装包校验不通过，已丢弃")
+            os.replace(part, path)
+            return path
+        except _Incomplete as exc:
+            last_err = exc                               # 断点保留，换线路续传
+        except _Cancelled:
+            _unlink(part)
+            raise UpdateError("已取消")
+        except UpdateError as exc:
+            if digest_bad >= 2:
+                raise                                    # 内容稳定错误，换线路也没用
+            last_err = exc                               # 断点已清，下轮从头
+        except Exception as exc:                         # noqa: BLE001 网络类错误
+            last_err = exc                               # 断点保留，换线路续传
+
+    _unlink(part)
+    raise UpdateError(
+        f"下载失败（已尝试 {len(candidates)} 条线路）：{last_err}\n"
+        f"可到发布页手动下载：{info.page}"
+    )
 
 
 def _unlink(path: str) -> None:

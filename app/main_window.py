@@ -5,8 +5,8 @@ import os
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QSize, Qt, QTimer, Signal, QUrl
+from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -4486,8 +4486,16 @@ class MainWindow(QMainWindow):
             self.lb_right.setText("已取消更新")
             QTimer.singleShot(4000, self._set_idle)
             return
-        QMessageBox.warning(
-            self, "更新没有下完", f"{msg}\n\n可以稍后再试，或到发布页手动下载。")
+        box = QMessageBox(QMessageBox.Warning, "更新没有下完",
+                          f"{msg}\n\n也可以现在打开发布页手动下载。", parent=self)
+        btn_retry = box.addButton("再试一次", QMessageBox.ActionRole)
+        btn_page = box.addButton("打开发布页", QMessageBox.ActionRole)
+        box.addButton("先不更新", QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is btn_retry:
+            self._check_updates(manual=True)
+        elif box.clickedButton() is btn_page:
+            QDesktopServices.openUrl(QUrl(updater.RELEASES_PAGE))
 
     def _on_update_downloaded(self, path: str):
         if self._update_dlg is not None:

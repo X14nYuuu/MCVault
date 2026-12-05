@@ -32,6 +32,7 @@ RESULTS = []
 
 
 def check(title, fn):
+    import traceback
     try:
         detail = fn()
         RESULTS.append((True, title, detail or ""))
@@ -39,8 +40,8 @@ def check(title, fn):
     except AssertionError as exc:
         RESULTS.append((False, title, str(exc)))
         print(f"  FAIL  {title}  — {exc}")
+        traceback.print_exc()
     except Exception as exc:  # noqa: BLE001
-        import traceback
         RESULTS.append((False, title, f"{type(exc).__name__}: {exc}"))
         print(f"  ERR   {title}  — {type(exc).__name__}: {exc}")
         traceback.print_exc()
@@ -1402,6 +1403,123 @@ def t_update_logic():
     return "版本比较/校验丢弃/状态单读/每日一次都对"
 
 
+# ---------------------------------------------------------------- 下载韧性
+def t_download_resilience():
+    """下载韧性：断点续传、镜像兜底、取消清理。
+
+    起本地 HTTP 服务器模拟国内真实网络：第一次连接传输一半被掐断，
+    靠 .part 续传续回来；官方线路全挂时镜像线路接住。
+    """
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from app import updater as up
+
+    data = os.urandom(400 * 1024)
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    hits = {"drop": 0, "range": 0}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):      # 静音
+            pass
+
+        def _send_full(self, rng=None):
+            if rng:
+                start = int(rng.split("=")[-1].split("-")[0])
+                hits["range"] += 1
+                self.send_response(206)
+                body = data[start:]
+                self.send_header("Content-Range", f"bytes {start}-{len(data)-1}/{len(data)}")
+            else:
+                self.send_response(200)
+                body = data
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            rng = self.headers.get("Range")
+            if self.path == "/drop":
+                hits["drop"] += 1
+                if hits["drop"] == 1:                 # 第一次传 1/4 就硬掐
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data[:100 * 1024])
+                    self.wfile.flush()
+                    self.connection.close()
+                else:                                 # 之后网络恢复，支持续传
+                    self._send_full(rng)
+            elif self.path.startswith("/mirror"):
+                self._send_full(rng)
+            else:
+                self._send_full(rng)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base_dir = fresh("dlres")
+    try:
+        # 1) 正常完整下载
+        info = up.UpdateInfo("1.0.10", "", len(data), digest,
+                             f"http://127.0.0.1:{port}/file", "https://example.com")
+        out = up.download(info, os.path.join(base_dir, "a"))
+        assert open(out, "rb").read() == data, "完整下载内容不符"
+        assert not any(f.endswith(".part") for f in os.listdir(os.path.join(base_dir, "a")))
+
+        # 2) 传输一半被掐 → 断点保留 → 续传补完
+        drop_url = f"http://127.0.0.1:{port}/drop"
+        info2 = up.UpdateInfo("1.0.10", "", len(data), digest, drop_url, "https://example.com")
+        before = hits["range"]
+        out2 = up.download(info2, os.path.join(base_dir, "b"))
+        assert open(out2, "rb").read() == data, "掐断后续传的内容不符"
+        assert hits["range"] > before, f"没有发生续传（Range 请求 {hits['range'] - before} 次）"
+
+        # 3) 官方线路全挂 → 镜像接住
+        real_mirrors = up.MIRRORS
+        try:
+            up.MIRRORS = (f"http://127.0.0.1:{port}/mirror",)
+            bad_url = "http://127.0.0.1:1/dead"          # 连不上的端口
+            info3 = up.UpdateInfo("1.0.10", "", len(data), digest, bad_url, "https://example.com")
+            out3 = up.download(info3, os.path.join(base_dir, "c"))
+            assert open(out3, "rb").read() == data, "镜像兜底内容不符"
+        finally:
+            up.MIRRORS = real_mirrors
+
+        # 4) 用户取消：不留半成品
+        info4 = up.UpdateInfo("1.0.10", "", len(data), digest,
+                              f"http://127.0.0.1:{port}/file", "https://example.com")
+        try:
+            up.download(info4, os.path.join(base_dir, "d"), cancel=lambda: True)
+            raise AssertionError("取消却没有抛错")
+        except up.UpdateError as exc:
+            assert "取消" in str(exc)
+        left = os.listdir(os.path.join(base_dir, "d"))
+        assert not any(f.endswith(".part") for f in left), f"取消后留了 .part: {left}"
+
+        # 5) 断点比文件还大 → 作废重来而不是续传出垃圾
+        d2 = os.path.join(base_dir, "e")
+        os.makedirs(d2, exist_ok=True)
+        junk = os.path.join(d2, "方块云匣-1.0.10-setup.exe.part")
+        with open(junk, "wb") as f:
+            f.write(os.urandom(len(data) + 100))
+        out5 = up.download(info4, d2)
+        assert open(out5, "rb").read() == data, "超大断点没被作废"
+    finally:
+        srv.shutdown()
+
+    # 6) file:/// 直读（老用例路径）在新多线路逻辑下依然可用
+    src = os.path.join(base_dir, "payload.bin")
+    with open(src, "wb") as f:
+        f.write(data)
+    info6 = up.UpdateInfo("1.0.10", "", len(data), digest,
+                          "file:///" + src.replace("\\", "/"), "https://example.com")
+    out6 = up.download(info6, os.path.join(base_dir, "f"))
+    assert open(out6, "rb").read() == data
+    return "续传/镜像兜底/取消清理/坏断点作废 全过"
+
+
 # ---------------------------------------------------------------- 主流程
 print("=" * 60)
 for title, fn in [
@@ -1444,6 +1562,7 @@ for title, fn in [
     ("反馈内容先脱敏、可复核、不联网", t_feedback_privacy),
     ("反馈诊断不夹带操作日志", t_feedback_noise),
     ("自动更新的版本比较与校验", t_update_logic),
+    ("下载韧性：掐断续传、镜像兜底、取消清理", t_download_resilience),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
     ("没跟着收起的弹层会被按住", t_popup_guard_desync),

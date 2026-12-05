@@ -66,7 +66,7 @@ Get-FileHash "MCVault-v{{VERSION}}-win64-setup.exe" -Algorithm SHA256
 
 - 全程本地运行：不联网、不上传、不要账号
 - 只依赖 PySide6，其余全是 Python 标准库
-- 自检脚本：引擎层 19 项、边界层 42 项、界面层 18 项、图标 1 组
+- 自检脚本：引擎层 19 项、边界层 43 项、界面层 18 项、图标 1 组
 
 ## 已知限制
 
