@@ -10,17 +10,17 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMenu, QMessageBox, QPlainTextEdit,
+    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressDialog,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSystemTrayIcon,
     QVBoxLayout, QWidget,
 )
 
 from . import assets
 from . import config as cfgmod
-from . import drives, feedback, icon_art, paths, popup_guard, proc, store
+from . import drives, feedback, icon_art, paths, popup_guard, proc, store, updater
 from .theme import P, build_qss, current_theme, set_theme, SPIN_H
 from .workers import (BackupWorker, CheckWorker, CleanupWorker, ExportWorker,
-                      ImportWorker, RestoreWorker)
+                      ImportWorker, RestoreWorker, UpdateCheckWorker, UpdateDownloadWorker)
 
 WM_WAKE = 0x8000 + 1  # WM_APP + 1
 
@@ -1539,6 +1539,56 @@ class ExportDialog(QDialog):
         self.accept()
 
 
+# ------------------------------------------------------------------ 更新提示
+class UpdateNotesDialog(QDialog):
+    """更新装好之后，把这一版改了什么摆给用户看。
+
+    只弹一次：主窗口读完 update_state.json 就删掉它，避免每次启动都蹦出来。
+    """
+
+    def __init__(self, version: str, notes: str, page: str = "", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("更新完成 · 方块云匣")
+        self.setMinimumWidth(600)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 16)
+        lay.setSpacing(10)
+
+        head = QLabel(f"已更新到 v{version}")
+        head.setObjectName("WorldName")
+        lay.addWidget(head)
+        sub = QLabel(f"当前版本 v{paths.APP_VERSION}。下面是这一版改了什么；存档、备份和设置都没动。")
+        sub.setObjectName("Faint")
+        sub.setWordWrap(True)
+        lay.addWidget(sub)
+
+        body = QPlainTextEdit()
+        body.setReadOnly(True)
+        body.setPlainText(notes or "（这一版没有附带更新说明）")
+        body.setMinimumHeight(260)
+        lay.addWidget(body, 1)
+
+        row = QHBoxLayout()
+        if page:
+            b_page = QPushButton("打开发布页")
+            b_page.clicked.connect(lambda: _open_url(page))
+            row.addWidget(b_page)
+        row.addStretch(1)
+        b_ok = QPushButton("知道了")
+        b_ok.setObjectName("Primary")
+        b_ok.clicked.connect(self.accept)
+        row.addWidget(b_ok)
+        lay.addLayout(row)
+
+
+def _open_url(url: str) -> bool:
+    try:
+        import webbrowser
+        return bool(webbrowser.open(url))
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
 # ------------------------------------------------------------------ 问题反馈
 class FeedbackDialog(QDialog):
     """把问题写给作者看。
@@ -1901,26 +1951,30 @@ class SettingsDialog(QDialog):
         self.sp_cleanup_h.setFixedWidth(160)
         self.sp_cleanup_h.setFixedHeight(SPIN_H)
         r5.addWidget(self.sp_cleanup_h)
-        r5.addSpacing(12)
-        r5.addWidget(QLabel("每世界最多留"))
+        r5.addStretch(1)
+        lay.addLayout(r5)
+
+        # 份数和"按天保底"拆两行：三个步进框挤一行会把设置窗口撑宽，右边被裁掉
+        r5b = QHBoxLayout()
+        r5b.addWidget(QLabel("每世界最多留"))
         self.sp_keep = QSpinBox()
         self.sp_keep.setRange(1, 200)
         self.sp_keep.setValue(cfg["keep_auto"])
         self.sp_keep.setSuffix(" 份自动存档")
         self.sp_keep.setFixedWidth(150)
         self.sp_keep.setFixedHeight(SPIN_H)
-        r5.addWidget(self.sp_keep)
-        r5.addSpacing(12)
-        r5.addWidget(QLabel("并保留"))
+        r5b.addWidget(self.sp_keep)
+        r5b.addSpacing(10)
+        r5b.addWidget(QLabel("并保留"))
         self.sp_keep_days = QSpinBox()
         self.sp_keep_days.setRange(0, 365)
         self.sp_keep_days.setValue(int(cfg.get("keep_days") or 0))
         self.sp_keep_days.setSuffix(" 天内每天 1 份")
         self.sp_keep_days.setFixedWidth(170)
         self.sp_keep_days.setFixedHeight(SPIN_H)
-        r5.addWidget(self.sp_keep_days)
-        r5.addStretch(1)
-        lay.addLayout(r5)
+        r5b.addWidget(self.sp_keep_days)
+        r5b.addStretch(1)
+        lay.addLayout(r5b)
 
         r6 = QHBoxLayout()
         self.btn_cleanup_now = QPushButton("现在清理一次")
@@ -1971,6 +2025,26 @@ class SettingsDialog(QDialog):
         tip.setWordWrap(True)
         lay.addWidget(tip)
 
+        section("更新")
+        ur = QHBoxLayout()
+        self.lb_version = QLabel(f"当前版本 v{paths.APP_VERSION}")
+        ur.addWidget(self.lb_version)
+        self.btn_check_update = QPushButton("检查更新")
+        self.btn_check_update.setToolTip("连一次 GitHub 看有没有新版本；查不到不影响使用")
+        self.btn_check_update.clicked.connect(self._check_update_clicked)
+        ur.addWidget(self.btn_check_update)
+        ur.addStretch(1)
+        lay.addLayout(ur)
+        self.cb_auto_update = QCheckBox("每天自动检查一次新版本")
+        self.cb_auto_update.setChecked(bool(cfg.get("auto_update", True)))
+        lay.addWidget(self.cb_auto_update)
+        up_tip = QLabel("只访问 GitHub 查版本号，不上传任何东西；查到新版会先问你，再下载安装。\n"
+                        "安装版：自动下载、静默装好，程序关闭一次，重新打开就是新版。\n"
+                        "免安装版（zip）：不支持自动更新，会提示你去发布页下载。")
+        up_tip.setObjectName("Faint")
+        up_tip.setWordWrap(True)
+        lay.addWidget(up_tip)
+
         section("反馈")
         fr = QHBoxLayout()
         self.btn_feedback = QPushButton("反馈问题…")
@@ -1986,10 +2060,16 @@ class SettingsDialog(QDialog):
             build = datetime.fromtimestamp(os.path.getmtime(__file__)).strftime("%Y-%m-%d %H:%M")
         except OSError:
             build = "未知"
-        ver = QLabel(f"界面版本 {build}　·　程序目录 {paths.app_dir()}")
+        app_dir = paths.app_dir()
+        norm = os.path.normpath(app_dir)
+        parts = norm.split(os.sep)
+        # 长路径会把设置面板撑宽、右边被裁；只留最后两级，完整路径放 tooltip
+        shown = os.path.join("…", *parts[-2:]) if len(parts) > 3 else norm
+        ver = QLabel(f"界面版本 {build}　·　程序目录 {shown}")
         ver.setObjectName("Faint")
         ver.setWordWrap(True)
-        ver.setToolTip("如果界面和说明不一致，多半是还开着旧版本窗口：右键托盘图标退出，再重新打开。")
+        ver.setToolTip(f"程序目录：{app_dir}\n"
+                       "如果界面和说明不一致，多半是还开着旧版本窗口：右键托盘图标退出，再重新打开。")
         lay.addWidget(ver)
 
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -2062,6 +2142,22 @@ class SettingsDialog(QDialog):
         worlds = getattr(parent, "all_worlds", None) or []
         FeedbackDialog(self.cfg, worlds, parent=self).exec()
 
+    def _check_update_clicked(self):
+        """先把勾选落盘，关掉设置面板再查更新。
+
+        设置是应用级模态窗口，在线程里弹的提示框会被压在它下面，用户以为卡住；
+        先关面板（等于保存）再查，提示框就落在主窗口前面。
+        """
+        self.cfg["auto_update"] = self.cb_auto_update.isChecked()
+        try:
+            cfgmod.save(self.cfg)
+        except OSError:
+            pass
+        parent = self.parent()
+        self.accept()
+        if hasattr(parent, "_check_updates"):
+            QTimer.singleShot(0, lambda: parent._check_updates(manual=True))
+
     def _cleanup_now_clicked(self):
         """「现在清理一次」：先把设置存下来（份数可能改了），关掉面板后立刻执行。"""
         self.cleanup_now = True
@@ -2084,6 +2180,7 @@ class SettingsDialog(QDialog):
             c["auto_world_names"] = list(self._auto_names)
         names = [n.strip() for n in self.ed_proc.text().replace("，", ",").split(",")]
         c["process_names"] = [n for n in names if n] or list(proc.DEFAULT_PROCESS_NAMES)
+        c["auto_update"] = self.cb_auto_update.isChecked()
         return c
 
 
@@ -2177,6 +2274,15 @@ class MainWindow(QMainWindow):
         self.popup_timer = QTimer(self)
         self.popup_timer.timeout.connect(self._sweep_popups)
         self.popup_timer.start(3000)
+
+        # 自动更新：查版本 → 问用户 → 下载校验 → 静默装；下次启动弹"更新完成"
+        self._update_worker = None
+        self._update_dl = None
+        self._update_dlg = None
+        self._update_info = None
+        self._update_cancelled = False
+        QTimer.singleShot(1500, self._maybe_show_update_done)
+        QTimer.singleShot(8000, self._maybe_auto_check_update)
 
         self._refresh_status()
 
@@ -4220,6 +4326,199 @@ class MainWindow(QMainWindow):
     def _open_feedback(self):
         """报问题。带上当前扫到的世界和最新日志，用户自己决定发不发。"""
         FeedbackDialog(self.cfg, self.all_worlds, parent=self).exec()
+
+    # ------------------------------------------------------------ 自动更新
+    def _maybe_show_update_done(self):
+        """上次是"下载完就退出让安装包接管"的，这次启动确认一下装没装上。"""
+        st = updater.read_pending()
+        if not st:
+            return
+        updater.clear_pending()
+        target = str(st.get("target") or "")
+        if not target:
+            return
+        if updater.parse_version(paths.APP_VERSION) >= updater.parse_version(target):
+            UpdateNotesDialog(
+                target,
+                updater.notes_plain(str(st.get("notes") or "")),
+                str(st.get("page") or ""),
+                self,
+            ).exec()
+        else:
+            QMessageBox.information(
+                self, "上次更新没有装完",
+                f"现在还是 v{paths.APP_VERSION}，目标版本 v{target} 没装上。\n\n"
+                "通常是安装包被拦了（杀毒软件）或装到一半取消。可以再检查一次更新，"
+                f"或者到发布页手动下载：\n{updater.RELEASES_PAGE}",
+            )
+
+    def _maybe_auto_check_update(self):
+        if not updater.can_self_update():
+            return
+        if not updater.should_check(self.cfg):
+            return
+        self._check_updates(manual=False)
+
+    def _check_updates(self, manual: bool = False):
+        if self._update_worker is not None:
+            if manual:
+                self.lb_right.setText("正在检查更新，稍等…")
+            return
+        if not updater.can_self_update():
+            if manual:
+                QMessageBox.information(
+                    self, "这个版本不支持自动更新",
+                    "免安装版（zip）请到发布页下载新版压缩包，解压覆盖即可。\n\n"
+                    f"{updater.RELEASES_PAGE}",
+                )
+            return
+        self._update_worker = UpdateCheckWorker(self)
+        self._update_worker.done.connect(
+            lambda info: self._on_update_checked(info, manual))
+        self._update_worker.failed.connect(
+            lambda msg: self._on_update_failed(msg, manual))
+        self._update_worker.finished.connect(self._on_update_worker_done)
+        self._update_worker.start()
+        if manual:
+            self.lb_right.setText(f"正在检查更新（当前 v{paths.APP_VERSION}）…")
+
+    def _on_update_worker_done(self):
+        self._update_worker = None
+
+    def _on_update_failed(self, msg: str, manual: bool):
+        if manual:
+            QMessageBox.information(
+                self, "检查更新失败",
+                f"{msg}\n\n不影响备份和恢复，过一会儿再试就行。",
+            )
+        self._set_idle()
+
+    def _on_update_checked(self, info, manual: bool):
+        updater.mark_checked(self.cfg)
+        try:
+            cfgmod.save(self.cfg)
+        except OSError:
+            pass
+        if info is None:
+            if manual:
+                QMessageBox.information(
+                    self, "已是最新版本", f"当前 v{paths.APP_VERSION}，没有更新的版本。")
+            self._set_idle()
+            return
+        if not manual and updater.skipped_today(self.cfg, info.version):
+            return
+        self._prompt_update(info)
+
+    def _prompt_update(self, info):
+        box = QMessageBox(self)
+        box.setWindowTitle("发现新版本")
+        box.setIcon(QMessageBox.Information)
+        box.setText(f"v{info.version} 已发布（当前 v{paths.APP_VERSION}）")
+        size = f"{info.size / 1048576:.1f} MB" if info.size else "约 27 MB"
+        box.setInformativeText(
+            f"更新包 {size}。点「立即更新」会自动下载并安装，程序会关闭一次，"
+            "装完重新打开就能看到新版本。存档和备份不受影响。")
+        b_now = box.addButton("立即更新", QMessageBox.AcceptRole)
+        b_later = box.addButton("稍后", QMessageBox.RejectRole)
+        b_note = box.addButton("看看改了什么", QMessageBox.ActionRole)
+        box.exec()
+        hit = box.clickedButton()
+        if hit is b_note:
+            UpdateNotesDialog(info.version, updater.notes_plain(info.notes),
+                              info.page, self).exec()
+            return
+        if hit is b_now:
+            self._start_update(info)
+            return
+        updater.mark_skipped(self.cfg, info.version)
+        try:
+            cfgmod.save(self.cfg)
+        except OSError:
+            pass
+        self._set_idle()
+
+    def _start_update(self, info):
+        if self._worker or self._queue:
+            QMessageBox.information(self, "正在忙", "等当前备份 / 恢复结束再更新，别中途换文件。")
+            return
+        self._update_info = info
+        self._update_cancelled = False
+        dlg = QProgressDialog("正在下载更新…", "取消", 0, 100, self)
+        dlg.setWindowTitle("更新 · 方块云匣")
+        dlg.setWindowModality(Qt.WindowModal)
+        dlg.setMinimumDuration(0)
+        dlg.setValue(0)
+        dlg.canceled.connect(self._cancel_update_download)
+        self._update_dlg = dlg
+
+        import tempfile
+        self._update_dl = UpdateDownloadWorker(info, tempfile.gettempdir(), self)
+        self._update_dl.progress.connect(self._on_update_progress)
+        self._update_dl.done.connect(self._on_update_downloaded)
+        self._update_dl.failed.connect(self._on_update_download_failed)
+        self._update_dl.finished.connect(self._on_update_download_done)
+        self._update_dl.start()
+
+    def _on_update_progress(self, done: int, total: int):
+        if self._update_dlg is None:
+            return
+        pct = int(done * 100 / max(1, total))
+        self._update_dlg.setValue(min(99, pct))
+        self._update_dlg.setLabelText(
+            f"正在下载更新… {done / 1048576:.1f} / {total / 1048576:.1f} MB")
+
+    def _cancel_update_download(self):
+        self._update_cancelled = True
+        if self._update_dl is not None:
+            self._update_dl.cancel()
+            if self._update_dlg is not None:
+                self._update_dlg.setLabelText("正在取消…")
+
+    def _on_update_download_done(self):
+        self._update_dl = None
+
+    def _on_update_download_failed(self, msg: str):
+        if self._update_dlg is not None:
+            self._update_dlg.close()
+            self._update_dlg = None
+        if self._update_cancelled:
+            self._update_cancelled = False
+            self.lb_right.setText("已取消更新")
+            QTimer.singleShot(4000, self._set_idle)
+            return
+        QMessageBox.warning(
+            self, "更新没有下完", f"{msg}\n\n可以稍后再试，或到发布页手动下载。")
+
+    def _on_update_downloaded(self, path: str):
+        if self._update_dlg is not None:
+            self._update_dlg.setValue(100)
+            self._update_dlg.close()
+            self._update_dlg = None
+        info = self._update_info
+        if info is None:
+            return
+        updater.write_pending(info)
+        try:
+            updater.spawn_installer(path)
+        except updater.UpdateError as exc:
+            updater.clear_pending()
+            QMessageBox.warning(
+                self, "更新没能启动",
+                f"{exc}\n\n可以到发布页手动下载：\n{info.page}")
+            return
+        # 安装包要替换正在运行的 exe：先放出单实例锁再退出，安装器延迟 3 秒启动
+        self._release_mutex()
+        os._exit(0)
+
+    def _release_mutex(self):
+        try:
+            import sys
+            mod = sys.modules.get("__main__")
+            fn = getattr(mod, "release_single_instance", None)
+            if fn:
+                fn()
+        except Exception:                                # noqa: BLE001
+            pass
 
     def _delete_current_world(self):
         """存档库：把选中的这个世界从存档目录删掉（先移进仓库回收站）。

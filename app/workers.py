@@ -397,3 +397,48 @@ class ExportWorker(QThread):
             self.failed.emit(f"写入失败：{exc}")
         except Exception as exc:  # noqa: BLE001
             self.failed.emit(f"未知错误：{exc}")
+
+
+# ------------------------------------------------------------------ 更新
+class UpdateCheckWorker(QThread):
+    """查一下 GitHub 上有没有新版本。网络问题只报一句，不打扰用户。"""
+    done = Signal(object)        # updater.UpdateInfo | None
+    failed = Signal(str)
+
+    def run(self):
+        from . import paths, updater
+        try:
+            self.done.emit(updater.fetch_latest(paths.APP_VERSION))
+        except updater.UpdateError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(f"未知错误：{exc}")
+
+
+class UpdateDownloadWorker(QThread):
+    progress = Signal(int, int)
+    done = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, info, dest_dir: str, parent=None):
+        super().__init__(parent)
+        self.info = info
+        self.dest_dir = dest_dir
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def run(self):
+        from . import updater
+        try:
+            path = updater.download(
+                self.info, self.dest_dir,
+                progress=lambda d, t: self.progress.emit(d, t),
+                cancel=lambda: self._cancel,
+            )
+            self.done.emit(path)
+        except updater.UpdateError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(f"未知错误：{exc}")

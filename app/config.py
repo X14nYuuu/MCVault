@@ -33,6 +33,10 @@ DEFAULTS = {
     "feedback_url": "https://wj.qq.com/s2/28948356/kdk0/",   # 反馈问卷；留空也回落到这个
     "feedback_email": "3541264318@qq.com",   # 反馈窗口里显示的联系邮箱
     "feedback_qq_group": "657877170",        # 反馈 QQ 群号
+    "auto_update": True,         # 每天查一次新版本（可在设置里关）
+    "update_checked_at": "",
+    "update_skip_version": "",
+    "update_skip_at": "",
 }
 
 
@@ -124,6 +128,11 @@ def load() -> dict:
             cfg[k] = DEFAULTS[k]
         else:
             cfg[k] = cfg[k].strip()
+    if not isinstance(cfg.get("auto_update"), bool):
+        cfg["auto_update"] = True
+    for k in ("update_checked_at", "update_skip_version", "update_skip_at"):
+        if not isinstance(cfg.get(k), str):
+            cfg[k] = ""
     return cfg
 
 

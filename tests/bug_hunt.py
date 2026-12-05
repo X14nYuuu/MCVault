@@ -1322,6 +1322,86 @@ def t_feedback_noise():
     return "只带异常段，操作日志不再混进反馈"
 
 
+# ---------------------------------------------------------------- 自动更新
+def t_update_logic():
+    """自动更新的离线部分：版本比较、校验值、待安装状态、说明文本。
+
+    真正的下载/安装要连网和跑安装包，这里只钉住"错了会伤到用户"的逻辑：
+    版本号不能比错、checksum 不符必须丢弃、装完的状态只读一次。
+    """
+    import hashlib
+
+    from app import updater as up
+
+    assert up.parse_version("v1.10.2") == (1, 10, 2)
+    assert up.parse_version("1.0") == (1, 0)
+    assert up.is_newer("1.0.10", "1.0.9"), "1.0.10 应该比 1.0.9 新"
+    assert up.is_newer("1.1", "1.0.9")
+    assert not up.is_newer("1.0.8", "1.0.8")
+    assert not up.is_newer("1.0.8", "1.0.9")
+
+    md = ("## v1.0.9\n\n- **反馈**：不再夹带流水账\n- 修了 `a` 的小问题\n"
+          "[发布页](https://example.com) 看看")
+    plain = up.notes_plain(md)
+    assert "##" not in plain and "**" not in plain and "`" not in plain
+    assert "v1.0.9" in plain and "反馈：不再夹带流水账" in plain
+    assert "https://example.com" not in plain, "弹窗里不该露出裸链接"
+
+    # 真实 Release 正文前面是安装说明，弹窗只该显示"改了什么"那一段
+    full = ("方块云匣 v1.0.9。**怎么装**：双击安装包……\n\n"
+            "## 功能\n- 时间线\n\n"
+            "## v1.0.9 改了什么\n\n- 自动更新\n- 反馈去噪\n\n"
+            "## 说明\n- 不联网\n")
+    pick = up.notes_plain(full)
+    assert "自动更新" in pick and "反馈去噪" in pick, pick
+    assert "怎么装" not in pick and "时间线" not in pick and "不联网" not in pick, pick
+
+    base = fresh("update")
+    state = os.path.join(base, "update_state.json")
+    os.environ["CUBEVAULT_UPDATE_STATE"] = state
+    try:
+        info = up.UpdateInfo("1.0.9", md, 123, "sha256:" + "0" * 64,
+                             "https://example.com/x.exe", "https://example.com")
+        up.write_pending(info)
+        got = up.read_pending()
+        assert got["target"] == "1.0.9" and "反馈" in got["notes"], got
+        up.clear_pending()
+        assert up.read_pending() == {}
+    finally:
+        os.environ.pop("CUBEVAULT_UPDATE_STATE", None)
+
+    # 下载校验：sha256 对不上必须拒绝，且不留半成品
+    src = os.path.join(base, "payload.bin")
+    data = os.urandom(300 * 1024)
+    with open(src, "wb") as f:
+        f.write(data)
+    good = "sha256:" + hashlib.sha256(data).hexdigest()
+    ok_info = up.UpdateInfo("1.0.9", "", len(data), good, "file:///" + src.replace("\\", "/"),
+                            "https://example.com")
+    out = up.download(ok_info, os.path.join(base, "dl"))
+    assert os.path.getsize(out) == len(data)
+    bad_info = up.UpdateInfo("1.0.9", "", len(data), "sha256:" + "f" * 64,
+                             "file:///" + src.replace("\\", "/"), "https://example.com")
+    try:
+        up.download(bad_info, os.path.join(base, "dl2"))
+        raise AssertionError("校验值不对却装上了")
+    except up.UpdateError as exc:
+        assert "校验" in str(exc)
+    left = [f for f in os.listdir(os.path.join(base, "dl2")) if f.endswith(".part")]
+    assert not left, "失败后留下了 .part 半成品"
+
+    # 每天最多查一次；"稍后"的版本当天不再追问
+    cfg = {}
+    assert up.should_check(cfg)
+    up.mark_checked(cfg)
+    assert not up.should_check(cfg)
+    assert not up.skipped_today(cfg, "1.0.9")
+    up.mark_skipped(cfg, "1.0.9")
+    assert up.skipped_today(cfg, "1.0.9")
+    assert not up.skipped_today(cfg, "1.1.0")
+    return "版本比较/校验丢弃/状态单读/每日一次都对"
+
+
 # ---------------------------------------------------------------- 主流程
 print("=" * 60)
 for title, fn in [
@@ -1363,6 +1443,7 @@ for title, fn in [
     ("javaw.exe 补进老配置的进程名单", t_javaw_merges_into_old_config),
     ("反馈内容先脱敏、可复核、不联网", t_feedback_privacy),
     ("反馈诊断不夹带操作日志", t_feedback_noise),
+    ("自动更新的版本比较与校验", t_update_logic),
     ("脱管弹层窗口能被清掉", t_popup_guard_stray),
     ("卡住的提示窗口会被收掉", t_popup_guard_tip),
     ("没跟着收起的弹层会被按住", t_popup_guard_desync),

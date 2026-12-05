@@ -647,6 +647,28 @@ def t_feedback_ui():
     return "反馈窗口可构建，默认问卷模式，复制内容完整"
 
 
+def t_update_ui():
+    """设置里的"更新"区 + 更新完成弹窗，都得能立起来。"""
+    from PySide6.QtWidgets import QLabel, QPlainTextEdit
+
+    from app import paths, updater
+    from app.main_window import SettingsDialog, UpdateNotesDialog
+
+    sd = SettingsDialog(win.cfg, parent=win)
+    assert sd.btn_check_update.text() == "检查更新"
+    assert paths.APP_VERSION in sd.lb_version.text(), sd.lb_version.text()
+    assert sd.cb_auto_update.isChecked() == bool(win.cfg.get("auto_update", True))
+
+    d = UpdateNotesDialog("9.9.9", updater.notes_plain("## 测试版\n- 修了一处"), "https://x.y", win)
+    texts = [lb.text() for lb in d.findChildren(QLabel)]
+    assert any("已更新到 v9.9.9" in t for t in texts), texts
+    body = [e.toPlainText() for e in d.findChildren(QPlainTextEdit)]
+    assert any("修了一处" in b for b in body), body
+    d.close()
+    sd.close()
+    return "设置里有版本/开关/检查按钮，更新完成弹窗可构建"
+
+
 def t_render():
     win.grab().save(os.path.join(BASE, "shot_save.png"))
     win._switch_view("lib")
@@ -673,6 +695,7 @@ step("定时清理（界面调用链）", t_cleanup_ui)
 step("自动备份按世界名兜底（界面链路）", t_auto_name_ui)
 step("孤儿弹层清理", t_popup_guard_ui)
 step("反馈窗口与设置入口", t_feedback_ui)
+step("更新设置与更新完成弹窗", t_update_ui)
 step("离屏渲染", t_render)
 
 ok = sum(1 for r in RESULTS if r[0])
